@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+/target
+**/*.rs.bk
+.DS_Store
+*.log
+.env
+.env.*
+.screenshots/
+.uploads/

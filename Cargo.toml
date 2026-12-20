@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/mhqs-core",
+    "crates/mhqs-scene",
+    "crates/mhqs-render",
+    "crates/mhqs-asset",
+    "crates/mhqs-animation",
+    "crates/mhqs-physics",
+    "crates/mhqs-input",
+    "crates/mhqs-ui",
+    "crates/mhqs-audio",
+    "crates/mhqs-protocol",
+    "crates/mhqs-net",
+    "crates/mhqs-game",
+    "crates/mhqs-client",
+    "crates/mhqs-server",
+    "crates/mhqs-data",
+    "crates/mhqs-mcp",
+    "crates/mhqs-testkit",
+    "tools/mhqs-asset-baker",
+]
+exclude = [".uploads", "assets", "docs"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.92"
+authors = ["The Manhan Quanxi Contributors"]
+
+[workspace.dependencies]
+mhqs-core = { path = "crates/mhqs-core", version = "0.1.0" }
+mhqs-scene = { path = "crates/mhqs-scene", version = "0.1.0" }
+mhqs-render = { path = "crates/mhqs-render", version = "0.1.0" }
+mhqs-asset = { path = "crates/mhqs-asset", version = "0.1.0" }
+mhqs-animation = { path = "crates/mhqs-animation", version = "0.1.0" }
+mhqs-physics = { path = "crates/mhqs-physics", version = "0.1.0" }
+mhqs-input = { path = "crates/mhqs-input", version = "0.1.0" }
+mhqs-ui = { path = "crates/mhqs-ui", version = "0.1.0" }
+mhqs-audio = { path = "crates/mhqs-audio", version = "0.1.0" }
+mhqs-protocol = { path = "crates/mhqs-protocol", version = "0.1.0" }
+mhqs-net = { path = "crates/mhqs-net", version = "0.1.0" }
+mhqs-game = { path = "crates/mhqs-game", version = "0.1.0" }
+mhqs-client = { path = "crates/mhqs-client", version = "0.1.0" }
+mhqs-server = { path = "crates/mhqs-server", version = "0.1.0" }
+mhqs-data = { path = "crates/mhqs-data", version = "0.1.0" }
+mhqs-mcp = { path = "crates/mhqs-mcp", version = "0.1.0" }
+mhqs-testkit = { path = "crates/mhqs-testkit", version = "0.1.0" }
+mhqs-asset-baker = { path = "tools/mhqs-asset-baker", version = "0.1.0" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

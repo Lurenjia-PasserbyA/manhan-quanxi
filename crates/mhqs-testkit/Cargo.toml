@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "mhqs-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+mhqs-core.workspace = true
+mhqs-scene.workspace = true
+mhqs-asset.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+{
+  "schema": "mhqs.map.v1",
+  "map_id": "basic_kitchen",
+  "name": "基础厨房/餐厅模板",
+  "theme_id": "default",
+  "regions": [],
+  "spawn_points": [],
+  "workstations": [],
+  "interaction_points": [],
+  "banquet_tables": [],
+  "allowed_views": ["first_person", "third_person", "top_down"],
+  "default_view": "third_person"
+}

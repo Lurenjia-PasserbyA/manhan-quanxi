@@ -1,0 +1,22 @@
+Third-Party Notices
+===================
+
+This file records third-party dependencies, build tools, and offline tooling
+used by the Manhan Quanxi project. It is updated as dependencies are added.
+
+Current M1-01 baseline
+----------------------
+
+No third-party Rust dependencies have been added yet. The workspace crates use
+only internal path dependencies and the Rust standard library.
+
+When dependencies are introduced, each entry must include at least:
+
+- Name and version
+- Source repository / crate
+- License (verified from the upstream LICENSE file)
+- Whether it is linked into core executables or used only as an offline/build tool
+- Required copyright / attribution text
+
+Offline asset tools and AI Skills that do not enter the runtime are registered
+separately in ASSET_PIPELINE.md.

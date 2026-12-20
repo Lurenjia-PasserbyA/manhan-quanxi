@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "mhqs-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+mhqs-core.workspace = true
+mhqs-scene.workspace = true
+mhqs-game.workspace = true
+mhqs-protocol.workspace = true
+mhqs-net.workspace = true
+
+[lints]
+workspace = true

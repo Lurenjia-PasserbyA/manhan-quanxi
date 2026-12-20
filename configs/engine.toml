@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Engine configuration baseline (M1-01). Values are placeholders until M1-02+.
+
+[engine]
+fixed_tick_hz = 30
+max_frame_delta_ms = 100
+
+[window]
+title = "Manhan Quanxi"
+width = 1280
+height = 720

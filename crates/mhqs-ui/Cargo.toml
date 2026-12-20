@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "mhqs-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+mhqs-core.workspace = true
+mhqs-render.workspace = true
+mhqs-asset.workspace = true
+
+[features]
+default = []
+debug-panel = []
+
+[lints]
+workspace = true
