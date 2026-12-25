@@ -32,10 +32,10 @@ jobs:
       - name: Fetch built wasm demo
         run: |
           mkdir -p site
-          base="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/docs"
-          curl -fsSL "$base/index.html" -o site/index.html
-          curl -fsSL "$base/app.js" -o site/app.js
-          curl -fsSL "$base/mhqs_web.wasm" -o site/mhqs_web.wasm
+          base="https://raw.githubusercontent.com/${{ github.repository }}/main/docs"
+          for f in index.html app.js mhqs_web.wasm; do
+            curl -fsSL --retry 8 --retry-all-errors --retry-delay 3 "$base/$f" -o "site/$f"
+          done
           ls -la site
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
