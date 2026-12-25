@@ -16,9 +16,9 @@
 | mhqs-server | 大房模式：玩家数超过 `delta_snapshot_threshold`（默认 12）时每客户端 AOI 过滤 + 增量 `DeltaSnapshot`，快照频率降至 `large_room_snapshot_hz`（默认 15 Hz）；模式判定在 room 锁内完成，避免跨阈值瞬间发出超大全量快照；`SnapshotBaseline` 记录每客户端已发状态，ambient 变化阈值 0.5m/0.3rad，festival 仅在签名变化时下发，`try_send` 满时置 baseline 失效触发下一次全量 delta 重同步；全量广播对 ambient>8 不内联（上限 8），路人仅经 AOI join/delta 下发；`ServerMetrics` 记录 tick_us p95、snapshot_bytes p95、历史最大值与丢弃数；`quality_advice` 根据人数/平台/阈值/频率给 low/medium/high 与 wasm/WebGL 限制（关 motion blur/MSAA、阴影分辨率下调）；全部 M4 消息处理器（UGC 上传/查询/清单/获取、举报、画质建议、节日查询、收集查询）与连接级限流桶；新增 `--ugc-dir` 与 `--check` 的 `mode=m4-scale`/regions/ambient_npcs 字段 |
 | mhqs-net | `NetClient` 增加字节计数 `bytes_received()/reset_bytes_received()` 供带宽统计 |
 | mhqs-web（WebAssembly） | 新 crate `crates/mhqs-web`（cdylib+rlib，无 wasm-bindgen），显式导出 `mhqs_input_capacity/mhqs_input_ptr/mhqs_call/mhqs_output_ptr/mhqs_output_len/mhqs_abi_version(=4)`；JSON 命令桥 `new/advance/move/select/interact/banquet/theme/view/skin/festival/collection/state/simulate_scale`；内嵌 `banquet_hall.json` 与官方节日配置；浏览器内本地确定性机器人（无网络、无服务端）；`simulate_scale` 用确定性输入驱动 100 人 × 60 ticks 并输出耗时/AOI/指纹；该 crate 因 `#[no_mangle]` 单独放宽 `unsafe_code` lint（无任何 `unsafe` 块） |
-| 网页演示与部署 | `web/index.html` + `web/app.js`：Canvas2D 顶视/第三人称/第一人称视图、分区/桌/工位/路人/玩家/节日叠加、WASD/方向键移动与 E 交互、开席/共食/举杯/庆祝/散席、主题/视角/厨衣切换、节日时钟（实时/模拟冬至/模拟春节）、收集册、100 人 × 60 ticks 规模模拟；`scripts/build_web.sh` 构建 wasm 并输出 `docs/{index.html,app.js,mhqs_web.wasm}` 与 `web/dist/`；GitHub Pages 从 `main` 分支 `/docs` 目录发布 |
+| 网页演示与部署 | `web/index.html` + `web/app.js`：Canvas2D 顶视/第三人称/第一人称视图、分区/桌/工位/路人/玩家/节日叠加、WASD/方向键移动与 E 交互、开席/共食/举杯/庆祝/散席、主题/视角/厨衣切换、节日时钟（实时/模拟冬至/模拟春节）、收集册、100 人 × 60 ticks 规模模拟；`scripts/build_web.sh` 构建 wasm 并输出 `docs/{index.html,app.js,mhqs_web.wasm}` 与 `web/dist/`；GitHub Pages 由 `gh-pages` 分支根目录发布，`.github/workflows/pages.yml` 在 `docs/` 变更时将产物同步到该分支 |
 | 测试与演示 | `crates/mhqs-server/tests/m4_features.rs`（UGC 审核门 + 举报 + 下架；节日/画质/分区/ambient/收集/大房 delta；大房重连恢复）；`crates/mhqs-server/tests/scale_100.rs`（100 人实机 TCP 压测）；`examples/m4_demo.rs`、`examples/scale_100.rs`；`scripts/smoke_m4.sh` |
-| CI | `.github/workflows/ci.yml` 安装 `wasm32-unknown-unknown` 目标并增加 `cargo build -p mhqs-web --release --target wasm32-unknown-unknown` |
+| CI | `.github/workflows/ci.yml` 使用 `actions/checkout@v7`（支持仓库的 SHA-256 对象格式），安装 `wasm32-unknown-unknown` 目标并增加 `cargo build -p mhqs-web --release --target wasm32-unknown-unknown`；`.github/workflows/pages.yml` 发布 `gh-pages` 分支 |
 
 ## 2. 验收对照
 
@@ -33,7 +33,7 @@
 | 参与型收集 | 加入解锁地图、节日激活解锁节日、装盘/上桌解锁菜谱、开席解锁 `chef_jade`、庆祝解锁 `chef_gold`；`CollectionState` 无完成度/分数/排名；SQLite 持久化并在重连/重开后恢复 | 通过 |
 | 大房重连 | `tests/m4_features.rs` 大房客户端断开后以令牌重连，恢复连接并继续收到增量快照，baseline 失效后首帧为全量 delta | 通过 |
 | WebAssembly 演示 | `cargo build -p mhqs-web --release --target wasm32-unknown-unknown` 产出 643,195 字节 wasm；本地浏览器实测（headless Chromium）：标题/Canvas 分区渲染正常、显示 `wasm 加载成功（ABI v4，mhqs-web）`、开席切换状态并解锁 `青玉厨衣`、100 人 × 60 ticks 模拟耗时 5.6 ms（平均 0.093 ms/tick）、控制台 0 error / 0 warning | 通过 |
-| GitHub Pages 部署 | 由 `main` 分支 `/docs` 发布，线上 URL <https://lurenjia-passerbya.github.io/manhan-quanxi/> | 通过 |
+| GitHub Pages 部署 | 由 `gh-pages` 分支根目录发布（产物来自 `docs/`，`pages.yml` 自动同步）；线上 URL <https://lurenjia-passerbya.github.io/manhan-quanxi/> 实测：`index.html`/`app.js`/`mhqs_web.wasm` 均 200，浏览器实测 Canvas/分区/wasm ABI v4/100 人模拟（6.2 ms，0.103 ms/tick）正常，控制台 0 error | 通过 |
 | 红线自查 | 无打分/评审 NPC/星级/结算/结局/排名/排行榜/完成度条/氛围值公式/贡献度/成就数值/节日菜谱数值加成/概率抽取/真实支付；客户端不可信（全部操作经服务器校验）；未审核资产不下发；未引入完整引擎；AI Skill/离线工具不进入运行时关键路径；Apache-2.0（字体 OFL-1.1） | 通过 |
 
 ## 3. 质量门禁
@@ -69,5 +69,6 @@
 - wasm 演示为单机确定性模拟（内嵌宴会厅地图与本地机器人），尚未通过 WebSocket 接入远程服务器；浏览器端远程渲染与 WebSocket 传输列为 M5 之后的扩展项。
 - 前端为 Canvas2D 顶视/近似视图，非 wgpu WebGPU 渲染路径；`QualityAdvice` 中的 wasm 降级规则已给出并在模拟中应用。
 - 网页演示在浏览器中只运行本地确定性模拟，不连接远程服务器；线上页面仅加载静态 wasm/JS，无后端依赖。
+- 远端仓库采用 SHA-256 对象格式：`actions/checkout` 需 v7 及以上，Pages 通过 `gh-pages` 分支发布（`actions/deploy-pages` 在 SHA-256 仓库上创建 Pages 站点会被 API 拒绝）。
 - UGC 扫描为本地启发式风险标记 + 人工审核，无自动内容识别模型；16 KiB 上限与 PNG/JPEG/KTX2 白名单按架构约束实现。
 - 房间状态仍在内存运行；持久化/备份/恢复演练、日志与监控接入、100 人回归纳入 CI 与开源发布合规检查在 M5 落地。

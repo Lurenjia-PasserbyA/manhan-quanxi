@@ -40,7 +40,7 @@
 - 100 人扩展（M4）：`RoomSim` 上限 100 人；大房阈值（默认 12 人）以上启用每客户端 AOI（半径 4m、上限 150 实体）+ 增量 `DeltaSnapshot`，快照频率降至 15 Hz；`ServerMetrics` 记录 tick/快照 p95 与历史峰值；`QualityAdvice` 给出低/中/高档与 wasm/WebGL 限制（关模糊/MSAA、阴影降档）；`scale_100` 实测 tick p95 0.086 ms、快照 p95 325 B、平均 38.75 kbps。
 - UGC 审核门（M4）：迁移 v3 新增 assets/review_tasks/reports/collection_records；格式白名单 PNG/JPEG/KTX2、16 KiB 上限、SHA-256 去重、风险标记扫描；流程 raw → scan → pending_review → approve/reject → takedown；仅 `approved` 进入清单与下发；举报落表不自动下架；上传 3 次/10 分钟、举报 5 次/分钟限流。
 - 节日与内容（M4）：`configs/festivals.json` 6 个节日（仅外观配置，lint 禁止数值加成/概率/价格词），服务器时钟判定 active/upcoming；`maps/banquet_hall.json` 8 分区、18 桌 × 6 座、65 出生点、48 路人生成点；`AmbientSim` 确定性路人反应（开席/共食/举杯/庆祝/散席）；`CollectionBook` 参与型收集（菜谱/皮肤/地图/节日），无完成度/分数/排名；资产清单重烘为 27 项。
-- WebAssembly 与部署（M4）：`crates/mhqs-web` 无 wasm-bindgen 显式导出（ABI v4）与 JSON 命令桥；`web/` Canvas2D 演示页（分区/路人/交互/开席/节日/收集/100 人模拟）；`scripts/build_web.sh` 构建到 `docs/`；GitHub Pages 由 `main` 的 `/docs` 发布。
+- WebAssembly 与部署（M4）：`crates/mhqs-web` 无 wasm-bindgen 显式导出（ABI v4）与 JSON 命令桥；`web/` Canvas2D 演示页（分区/路人/交互/开席/节日/收集/100 人模拟）；`scripts/build_web.sh` 构建到 `docs/`；GitHub Pages 由 `gh-pages` 分支发布（`pages.yml` 在 `docs/` 变更时自动同步）。
 - 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（183 项，1 ignored）、`cargo deny check`、baker `verify`/`lint` 全部通过；无结算界面、无分数/排名/概率/支付。
 
 M5（部署、日志、监控、备份、100 人回归、开源发布合规与 Agent 工作流）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
