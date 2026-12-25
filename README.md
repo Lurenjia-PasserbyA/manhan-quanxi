@@ -6,6 +6,7 @@
 - 架构：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - M1 计划：[docs/M1_PLAN.md](docs/M1_PLAN.md) · M1 验收报告：[docs/M1_REPORT.md](docs/M1_REPORT.md)
 - M2 验收报告：[docs/M2_REPORT.md](docs/M2_REPORT.md)
+- M3 验收报告：[docs/M3_REPORT.md](docs/M3_REPORT.md)
 - Agent 接口：[AGENT_INTERFACE.md](AGENT_INTERFACE.md)
 - 资产管线：[ASSET_PIPELINE.md](ASSET_PIPELINE.md) · 资产许可：[ASSETS_LICENSE.md](ASSETS_LICENSE.md) · 第三方声明：[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)
 
@@ -18,24 +19,25 @@
 
 ## 当前状态
 
-**M2 已完成：组合菜谱与描述性标签、SQLite 仓储、资产/地图工具化、KTX2 压缩切换。**
+**M3 已完成：自研权威服务器、4–8 人联机、皮肤/视角/地图主题与氛围事件基础。**
 
 - 核心：固定 30 Hz 整数纳秒时钟、确定性 ECS/调度/对象池、xoshiro256** RNG。
-- 场景与物理：地图 schema `mhqs.map.v1`、AOI 栅格、AABB/扫掠滑墙碰撞、射线与触发区。
+- 场景与物理：地图 schema `mhqs.map.v1`（新增可选 `allowed_themes`）、AOI 栅格、AABB/扫掠滑墙碰撞、射线与触发区。
 - 渲染（wgpu 0.20，自研）：前向 PBR（GGX/法线/ORM）、方向光 + 2 级 CSM + PCF、最多 4 点光、SSAO 近似、雾、动态模糊、Bloom、ACES、暗角、HUD overlay；无头与窗口双路径。
 - 资产：4 套程序化厨房 PBR（stove/wood/brick/metal，各 albedo/normal/orm）+ 5 个 WAV 音效（chop/sizzle/serve/clink/ambience）+ Noto Sans SC 子集字体，全部经 `tools/mhqs-asset-baker` 确定性烘焙并登记在 `assets/manifests/official_assets.json`（SHA-256 校验，仅 `approved` 可读）。
 - 玩法（M1 基线）：取料 → 切配 → 下锅 → 装盘 → 上桌 → 入席 → 举杯 完整闭环；16 种食材，1–4 种组合生成描述性菜谱（无任何数值评分）；状态指纹可重放。
 - 菜谱与标签（M2）：固定风格规则（清炖/红烧/清蒸/小炒/烩饭）+ 分类描述标签组（风味/口感/香气/色泽/场合/自定），自定标签校验禁止数字、百分号与评分/排名词；无数字分数、无加成、无概率。
 - 持久化（M2）：`mhqs-data` SQLite 仓储（rusqlite bundled；版本化迁移与校验和检测、仅描述性表结构），客户端 `--db <path>` 在装盘时自动保存菜谱，重启后通过 `recipes` 命令或状态摘要读取。
-- 资产与地图工具（M2）：baker 新增 `lint`（清单/哈希/KTX2/WAV/字体/地图/配置全量校验）、`list`（按 kind 过滤/JSON）、`map-info`（地图摘要）；KTX2 支持 `--zstd on|off`、`--quality fast|balanced|max`、`--zstd-level`，元数据记录在 KVD。
+- 资产与地图工具（M2）：baker 新增 `lint`、`list`（按 kind 过滤/JSON）、`map-info`（地图摘要，含主题列表）；KTX2 支持 `--zstd on|off`、`--quality fast|balanced|max`、`--zstd-level`。
+- 权威联机（M3）：`mhqs-game::room` 多厨师权威模拟（移动步长/输入序号/交互距离/座位占用/皮肤/主题/视角/宴席冷却/重连窗口/过期清理）；`mhqs-server` tokio TCP 服务器（30 Hz tick、20 Hz 快照、hello 握手、输入 60/s 与交互 10/s 限流、广播快照/状态/氛围事件）；`mhqs-net::NetClient` 异步 TCP 客户端；`mhqs-protocol` 完整房间消息与错误码；`examples/room_demo` 8 客户端联机演示。
 - 角色与动画：12 骨骼人形骨架、5 个程序化动画（idle/walk/cook/serve/sit）、状态机交叉淡入（`configs/animation.json`）。
 - 视角：第一人称（隐藏自身模型避免自遮挡）、第三人称（相机防穿墙）、俯视等距（可旋转缩放）。
 - 交互：WASD/方向键移动、E/Space 交互、R/Q 切换食材、Tab 与 1/2/3 切视角、G 切画质、F 调试、Esc 退出。
 - 音频：kira 0.9 播放烘焙 WAV（main/sfx/ambience 总线），无设备时静音降级并记录日志。
-- 工具：`mhqs-asset-baker`（烘焙/校验/lint/清单/地图信息/字体子集）、`mhqs-mcp`（stdio JSON-RPC：`scene_run`/`screenshot`/`assert_entity`/`assert_screen_nonblank`/`replay_hash`/`audio_describe`）、`mhqs-testkit`。
-- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`cargo deny check`、baker `verify`/`lint` 全部通过。
+- 工具：`mhqs-asset-baker`、`mhqs-mcp`（stdio JSON-RPC：`scene_run`/`screenshot`/`assert_entity`/`assert_screen_nonblank`/`replay_hash`/`audio_describe`）、`mhqs-testkit`。
+- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（156 项）、`cargo deny check`、baker `verify`/`lint` 全部通过；无结算界面、无分数/排名/概率/支付。
 
-M3–M5（权威联机、100 人扩展与 UGC/节日、WebAssembly 与 GitHub Pages 部署、运维发布）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
+M4–M5（100 人扩展与 UGC/节日、WebAssembly 与 GitHub Pages 部署、运维发布）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
 
 ## 截图（无头软件 Vulkan 渲染）
 
@@ -85,12 +87,17 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   cargo run -p mhqs-client -- --headless --root . --db target/m2_smoke/recipes.sqlite \
   --script "recipes" --json
 
+# 权威服务器（M3）
+cargo run -p mhqs-server -- --root . --addr 127.0.0.1:7777 --max-players 8
+# 8 客户端联机演示（同步/裁决/视角/皮肤/主题/氛围事件/重连）
+./scripts/smoke_m3.sh
+
 # 交互窗口（本机桌面）
 cargo run -p mhqs-client -- --root .
 
-# MCP stdio 服务 / 服务器探针
+# MCP stdio 服务 / 服务器健康探针
 cargo run -p mhqs-mcp -- --root .
-cargo run -p mhqs-server -- --root .
+cargo run -p mhqs-server -- --check --root .
 ```
 
 ## 目录结构
@@ -106,11 +113,11 @@ crates/                 自研引擎与游戏 crate
   mhqs-input/           按键、动作映射、输入状态
   mhqs-ui/              fontdue 图集与 HUD 绘制
   mhqs-audio/           kira 播放、总线、静音降级
-  mhqs-protocol/        协议信封、版本协商、错误码
-  mhqs-net/             长度前缀分帧、速率限制（M3 复制层基础）
-  mhqs-game/            食材、菜谱生成、厨房规则、导航、布局
+  mhqs-protocol/        协议信封、版本协商、错误码与 M3 房间消息
+  mhqs-net/             长度前缀分帧、限流、异步 TCP 客户端（M3）
+  mhqs-game/            食材、菜谱生成、厨房/多人房间规则、导航、布局
   mhqs-client/          客户端库与可执行（无头脚本会话 + winit 窗口）
-  mhqs-server/          服务器入口（M1 为地图/模拟探针）
+  mhqs-server/          权威服务器：30 Hz tick / 20 Hz 快照（M3）
   mhqs-data/            仓储 trait、内存实现与 SQLite 仓储（M2）
   mhqs-testkit/         截图统计、差异比较、确定性回放辅助
   mhqs-mcp/             MCP（stdio）Agent 接口服务

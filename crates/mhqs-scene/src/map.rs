@@ -189,6 +189,9 @@ pub struct MapDefinition {
     pub banquet_tables: Vec<BanquetTableDef>,
     #[serde(default)]
     pub props: Vec<PropDef>,
+    /// Theme ids selectable in this map (empty means only `theme_id`).
+    #[serde(default)]
+    pub allowed_themes: Vec<String>,
     pub allowed_views: Vec<String>,
     pub default_view: String,
 }
@@ -426,6 +429,33 @@ impl MapDefinition {
             }
         }
 
+        if !self.allowed_themes.is_empty() {
+            let mut theme_ids = HashSet::new();
+            for theme in &self.allowed_themes {
+                if theme.trim().is_empty() {
+                    return Err(MapError::InvalidField {
+                        field: "allowed_themes".into(),
+                        reason: "theme ids must not be empty".into(),
+                    });
+                }
+                if !theme_ids.insert(theme.clone()) {
+                    return Err(MapError::DuplicateId {
+                        kind: "theme",
+                        id: theme.clone(),
+                    });
+                }
+            }
+            if !theme_ids.contains(&self.theme_id) {
+                return Err(MapError::InvalidField {
+                    field: "allowed_themes".into(),
+                    reason: format!(
+                        "default theme_id `{}` must be listed in allowed_themes",
+                        self.theme_id
+                    ),
+                });
+            }
+        }
+
         if self.allowed_views.is_empty() {
             return Err(MapError::InvalidField {
                 field: "allowed_views".into(),
@@ -470,6 +500,23 @@ impl MapDefinition {
 
     pub fn allowed_views_fmt(&self) -> String {
         self.allowed_views.join(", ")
+    }
+
+    /// Selectable theme ids, falling back to `[theme_id]` when unset.
+    pub fn available_themes(&self) -> Vec<String> {
+        if self.allowed_themes.is_empty() {
+            vec![self.theme_id.clone()]
+        } else {
+            self.allowed_themes.clone()
+        }
+    }
+
+    pub fn allows_theme(&self, id: &str) -> bool {
+        if self.allowed_themes.is_empty() {
+            id == self.theme_id
+        } else {
+            self.allowed_themes.iter().any(|theme| theme == id)
+        }
     }
 }
 
@@ -517,6 +564,43 @@ mod tests {
         assert_eq!(map.banquet_tables.len(), 1);
         assert_eq!(map.regions.len(), 3);
         assert!(map.default_spawn().position[2] > 0.0);
+        assert_eq!(
+            map.available_themes(),
+            vec!["default", "farm_banquet", "tang_banquet", "night_market"]
+        );
+        assert!(map.allows_theme("farm_banquet"));
+        assert!(!map.allows_theme("cyber_banquet"));
+    }
+
+    #[test]
+    fn allowed_themes_are_validated() {
+        let map: MapDefinition = serde_json::from_str(&sample_json()).unwrap();
+        let mut dup = map.clone();
+        dup.allowed_themes.push("default".into());
+        assert!(matches!(
+            dup.validate(),
+            Err(MapError::DuplicateId { kind: "theme", .. })
+        ));
+        let mut without_default = map.clone();
+        without_default
+            .allowed_themes
+            .retain(|theme| theme != "default");
+        assert!(matches!(
+            without_default.validate(),
+            Err(MapError::InvalidField { .. })
+        ));
+        let mut empty_id = map.clone();
+        empty_id.allowed_themes.push(" ".into());
+        assert!(matches!(
+            empty_id.validate(),
+            Err(MapError::InvalidField { .. })
+        ));
+        let mut fallback = map;
+        fallback.allowed_themes.clear();
+        fallback.validate().unwrap();
+        assert_eq!(fallback.available_themes(), vec!["default"]);
+        assert!(fallback.allows_theme("default"));
+        assert!(!fallback.allows_theme("farm_banquet"));
     }
 
     #[test]

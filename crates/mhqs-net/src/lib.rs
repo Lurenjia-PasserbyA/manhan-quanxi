@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Transport-agnostic framing and rate limiting. Real replication, snapshots,
-//! AOI filtering and reconnects land in M3 on top of these primitives.
+//! Transport-agnostic framing, rate limiting and the async TCP room client.
+
+pub mod client;
+
+pub use client::NetClient;
 
 use thiserror::Error;
 
@@ -15,6 +18,12 @@ pub enum NetError {
     FrameTooLarge { size: usize },
     #[error("incomplete frame header: {have} of {HEADER_BYTES} bytes")]
     IncompleteHeader { have: usize },
+    #[error("io error: {0}")]
+    Io(String),
+    #[error("network operation timed out")]
+    Timeout,
+    #[error("protocol error: {0}")]
+    Protocol(String),
 }
 
 /// Encode one length-prefixed frame.
@@ -45,27 +54,32 @@ impl FrameDecoder {
         self.buf.len()
     }
 
+    /// Pop one complete frame already buffered, if any.
+    pub fn try_next(&mut self) -> Result<Option<Vec<u8>>, NetError> {
+        if self.buf.len() < HEADER_BYTES {
+            return Ok(None);
+        }
+        let len = u32::from_be_bytes([self.buf[0], self.buf[1], self.buf[2], self.buf[3]]) as usize;
+        if len > MAX_FRAME_BYTES {
+            // Drop the connection state rather than buffering garbage.
+            self.buf.clear();
+            return Err(NetError::FrameTooLarge { size: len });
+        }
+        let total = HEADER_BYTES + len;
+        if self.buf.len() < total {
+            return Ok(None);
+        }
+        let frame = self.buf[HEADER_BYTES..total].to_vec();
+        self.buf.drain(..total);
+        Ok(Some(frame))
+    }
+
     /// Feed bytes and return every complete frame now available.
     pub fn feed(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>, NetError> {
         self.buf.extend_from_slice(bytes);
         let mut frames = Vec::new();
-        loop {
-            if self.buf.len() < HEADER_BYTES {
-                break;
-            }
-            let len =
-                u32::from_be_bytes([self.buf[0], self.buf[1], self.buf[2], self.buf[3]]) as usize;
-            if len > MAX_FRAME_BYTES {
-                // Drop the connection state rather than buffering garbage.
-                self.buf.clear();
-                return Err(NetError::FrameTooLarge { size: len });
-            }
-            let total = HEADER_BYTES + len;
-            if self.buf.len() < total {
-                break;
-            }
-            frames.push(self.buf[HEADER_BYTES..total].to_vec());
-            self.buf.drain(..total);
+        while let Some(frame) = self.try_next()? {
+            frames.push(frame);
         }
         Ok(frames)
     }

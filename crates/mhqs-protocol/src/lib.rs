@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+pub mod messages;
+pub use messages::*;
+
 /// Bumped whenever the wire format changes incompatibly.
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Maximum accepted JSON payload size for one envelope.
@@ -42,6 +45,17 @@ pub enum ErrorCode {
     ActionRejected = 4005,
     NotFound = 4006,
     VersionMismatch = 4100,
+    RoomNotFound = 3000,
+    RoomFull = 3001,
+    NotInRoom = 3002,
+    ReconnectExpired = 3003,
+    AlreadyInRoom = 3004,
+    MapUnavailable = 8000,
+    ViewNotAllowed = 8001,
+    SkinUnavailable = 8002,
+    ThemeUnavailable = 8003,
+    BanquetCooldown = 9001,
+    BanquetEventInvalid = 9002,
     Internal = 5000,
 }
 
@@ -55,6 +69,11 @@ impl<'de> Deserialize<'de> for ErrorCode {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = u32::deserialize(deserializer)?;
         Ok(match raw {
+            3000 => ErrorCode::RoomNotFound,
+            3001 => ErrorCode::RoomFull,
+            3002 => ErrorCode::NotInRoom,
+            3003 => ErrorCode::ReconnectExpired,
+            3004 => ErrorCode::AlreadyInRoom,
             4000 => ErrorCode::BadRequest,
             4001 => ErrorCode::Unauthorized,
             4002 => ErrorCode::RateLimited,
@@ -63,6 +82,13 @@ impl<'de> Deserialize<'de> for ErrorCode {
             4005 => ErrorCode::ActionRejected,
             4006 => ErrorCode::NotFound,
             4100 => ErrorCode::VersionMismatch,
+            5000 => ErrorCode::Internal,
+            8000 => ErrorCode::MapUnavailable,
+            8001 => ErrorCode::ViewNotAllowed,
+            8002 => ErrorCode::SkinUnavailable,
+            8003 => ErrorCode::ThemeUnavailable,
+            9001 => ErrorCode::BanquetCooldown,
+            9002 => ErrorCode::BanquetEventInvalid,
             _ => ErrorCode::Internal,
         })
     }
@@ -83,6 +109,17 @@ impl ErrorCode {
             ErrorCode::ActionRejected => "action_rejected",
             ErrorCode::NotFound => "not_found",
             ErrorCode::VersionMismatch => "version_mismatch",
+            ErrorCode::RoomNotFound => "room_not_found",
+            ErrorCode::RoomFull => "room_full",
+            ErrorCode::NotInRoom => "not_in_room",
+            ErrorCode::ReconnectExpired => "reconnect_expired",
+            ErrorCode::AlreadyInRoom => "already_in_room",
+            ErrorCode::MapUnavailable => "map_unavailable",
+            ErrorCode::ViewNotAllowed => "view_not_allowed",
+            ErrorCode::SkinUnavailable => "skin_unavailable",
+            ErrorCode::ThemeUnavailable => "theme_unavailable",
+            ErrorCode::BanquetCooldown => "banquet_cooldown",
+            ErrorCode::BanquetEventInvalid => "banquet_event_invalid",
             ErrorCode::Internal => "internal",
         }
     }

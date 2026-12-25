@@ -955,6 +955,7 @@ fn map_info_json(map: &MapDefinition) -> serde_json::Value {
         "map_id": map.map_id,
         "name": map.name,
         "theme_id": map.theme_id,
+        "allowed_themes": map.available_themes(),
         "room": {"min": map.room.min, "max": map.room.max},
         "regions": map.regions.iter().map(|r| serde_json::json!({"id": r.id, "kind": r.kind})).collect::<Vec<_>>(),
         "spawn_points": map.spawn_points.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
@@ -983,6 +984,11 @@ fn map_info_text(map: &MapDefinition) -> String {
     out.push_str(&format!(
         "map {} 「{}」 (schema {}, theme {})\n",
         map.map_id, map.name, map.schema, map.theme_id
+    ));
+    out.push_str(&format!(
+        "  themes: {} (default {})\n",
+        map.available_themes().join(", "),
+        map.theme_id
     ));
     out.push_str(&format!(
         "  room: {:?} .. {:?}\n",

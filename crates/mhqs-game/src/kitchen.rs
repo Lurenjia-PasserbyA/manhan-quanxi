@@ -170,6 +170,8 @@ pub enum ActionError {
     ToastCooldown,
     #[error("当前不在餐桌旁")]
     NotAtTable,
+    #[error("餐桌旁已无空位")]
+    SeatTaken,
     #[error("该交互点没有对应的设施")]
     MissingTarget,
     #[error("不支持的交互类型：{0}")]

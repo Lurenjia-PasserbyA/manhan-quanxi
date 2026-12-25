@@ -7,6 +7,7 @@ pub mod kitchen;
 pub mod layout;
 pub mod nav;
 pub mod recipe;
+pub mod room;
 
 pub use ingredient::{DescriptorCategory, DescriptorTag, IngredientCategory, IngredientKind};
 pub use kitchen::{
@@ -21,4 +22,11 @@ pub use nav::NavGrid;
 pub use recipe::{
     generate_recipe, validate_descriptive_tag, CookingStep, CookingStyle, Recipe, RecipeBlueprint,
     RecipeError, RecipeTagGroup, MAX_BLUEPRINT_TAGS, MAX_RECIPE_INGREDIENTS, MAX_TAG_CHARS,
+};
+pub use room::{
+    skin_def, theme_def, AtmosphereEvent, InteractOutcome, JoinedPlayer, MoveInput,
+    ReconnectedPlayer, RoomError, RoomPlayer, RoomSim, RoomView, SkinDef, ThemeDef, BANQUET_KINDS,
+    BANQUET_PLAYER_COOLDOWN_TICKS, BANQUET_ROOM_COOLDOWN_TICKS, DEFAULT_MAX_PLAYERS,
+    DEFAULT_RECONNECT_TICKS, FIXED_DT, MAX_ATMOSPHERE_HISTORY, MAX_PLAYER_NAME_CHARS,
+    MAX_ROOM_PLAYERS, SKINS, THEMES,
 };

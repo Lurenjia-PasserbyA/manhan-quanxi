@@ -176,6 +176,7 @@
     { "kind": "plant", "position": [6.8, 0.0, 2.6], "scale": 1.0 },
     { "kind": "banner", "position": [0.0, 2.4, -5.8], "scale": 1.0 }
   ],
+  "allowed_themes": ["default", "farm_banquet", "tang_banquet", "night_market"],
   "allowed_views": ["first_person", "third_person", "top_down"],
   "default_view": "third_person"
 }

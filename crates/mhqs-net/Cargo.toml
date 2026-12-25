@@ -11,6 +11,8 @@ authors.workspace = true
 [dependencies]
 mhqs-core.workspace = true
 mhqs-protocol.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
 thiserror.workspace = true
 
 [lints]

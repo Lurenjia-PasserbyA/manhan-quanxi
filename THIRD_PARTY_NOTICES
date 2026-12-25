@@ -7,7 +7,7 @@ used by the Manhan Quanxi project. Each entry lists the resolved version in
 binaries or tooling only. Full license texts are available from each upstream
 crate's repository and are covered by the SPDX identifiers below.
 
-## Runtime / workspace Rust dependencies (M1)
+## Runtime / workspace Rust dependencies (M1–M3)
 
 | Crate | Version | License | Used by | Notes |
 |---|---|---|---|---|
@@ -29,10 +29,14 @@ crate's repository and are covered by the SPDX identifiers below.
 | gltf | 1.4.1 | MIT OR Apache-2.0 | mhqs-animation | glTF animation import |
 | zstd | 0.13.6 | BSD-3-Clause | mhqs-asset | KTX2 supercompression (Zstd) |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | mhqs-net (M3 prep) | async utilities |
-| tokio | 1.55.0 | MIT | workspace (M3) | async runtime, reserved for server |
+| tokio | 1.55.0 | MIT | mhqs-server, mhqs-net | M3 async runtime: TCP listener, 30 Hz tick / 20 Hz snapshot loops |
+| tokio-macros | 2.7.2 | MIT | mhqs-server | `#[tokio::main]` / `#[tokio::test]` |
+| mio | 1.2.6 | MIT | mhqs-server, mhqs-net | tokio event loop system layer |
+| socket2 | 0.6.7 | MIT OR Apache-2.0 | mhqs-server, mhqs-net | TCP socket options (nodelay) |
+| signal-hook-registry | 1.4.9 | MIT OR Apache-2.0 | mhqs-server | Ctrl-C shutdown signal |
 | rusqlite | 0.41.1 | MIT | mhqs-data, client | M2 SQLite MVP persistence (`bundled` via libsqlite3-sys 0.39.1, MIT, embedded SQLite 3.54.1 public domain; hashlink 0.12.3 MIT OR Apache-2.0) |
 
-Declared but not yet linked in M2: `postcard`, `tungstenite`（M3 将启用，届时补充版本与用途）。
+Declared but not yet linked in M3: `postcard`, `tungstenite`（后续 wasm/WebSocket 传输评估时启用，届时补充版本与用途）。
 
 ## Transitive advisories reviewed (cargo-deny)
 
