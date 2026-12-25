@@ -11,24 +11,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # The upstream repository uses SHA-256 object format; fetch the built
-      # demo files over HTTPS instead of relying on actions/checkout (which
-      # only speaks SHA-1).
+      # The repository uses SHA-256 object format, which actions/checkout
+      # cannot fetch yet, so download the built demo files over HTTPS and
+      # publish them to the gh-pages branch that GitHub Pages serves.
       - name: Fetch built wasm demo
         run: |
           mkdir -p site
@@ -37,14 +32,12 @@ jobs:
             curl -fsSL --retry 8 --retry-all-errors --retry-delay 3 "$base/$f" -o "site/$f"
           done
           ls -la site
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - name: Upload docs artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish to gh-pages
+        run: |
+          cd site
+          git init -q --object-format=sha256 -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "docs: publish wasm demo"
+          git push --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/gh-pages
