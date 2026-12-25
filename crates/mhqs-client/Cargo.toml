@@ -19,6 +19,7 @@ mhqs-input.workspace = true
 mhqs-ui.workspace = true
 mhqs-audio.workspace = true
 mhqs-game.workspace = true
+mhqs-data.workspace = true
 mhqs-protocol.workspace = true
 glam.workspace = true
 serde.workspace = true

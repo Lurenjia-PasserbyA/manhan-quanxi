@@ -8,7 +8,7 @@ pub mod layout;
 pub mod nav;
 pub mod recipe;
 
-pub use ingredient::{IngredientCategory, IngredientKind};
+pub use ingredient::{DescriptorCategory, DescriptorTag, IngredientCategory, IngredientKind};
 pub use kitchen::{
     ActionError, GameEvent, KitchenSim, PlatedDish, PlayerState, PrepItem, StationState, WokItem,
     CHOP_TICKS, COOK_TICKS, MAX_CARRIED, PLAYER_SPEED, TOAST_COOLDOWN_TICKS,
@@ -19,5 +19,6 @@ pub use layout::{
 };
 pub use nav::NavGrid;
 pub use recipe::{
-    generate_recipe, CookingStep, Recipe, RecipeBlueprint, RecipeError, MAX_RECIPE_INGREDIENTS,
+    generate_recipe, validate_descriptive_tag, CookingStep, CookingStyle, Recipe, RecipeBlueprint,
+    RecipeError, RecipeTagGroup, MAX_BLUEPRINT_TAGS, MAX_RECIPE_INGREDIENTS, MAX_TAG_CHARS,
 };

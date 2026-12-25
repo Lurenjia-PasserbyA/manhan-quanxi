@@ -33,6 +33,14 @@ fn root() -> std::path::PathBuf {
 }
 
 fn open_session(view: Option<ViewMode>, quality: Option<&str>) -> Option<HeadlessSession> {
+    open_session_with_db(None, view, quality)
+}
+
+fn open_session_with_db(
+    db_path: Option<std::path::PathBuf>,
+    view: Option<ViewMode>,
+    quality: Option<&str>,
+) -> Option<HeadlessSession> {
     let config = SessionConfig {
         root: root(),
         width: 960,
@@ -42,6 +50,7 @@ fn open_session(view: Option<ViewMode>, quality: Option<&str>) -> Option<Headles
         quality: quality.map(str::to_string),
         audio_device: false,
         backends: wgpu::Backends::all(),
+        db_path,
         ..Default::default()
     };
     match HeadlessSession::new(config) {
@@ -197,4 +206,76 @@ fn quality_switching_and_deterministic_replay() {
     assert_eq!(out_a, out_b);
     assert_eq!(a.sim.state_fingerprint(), b.sim.state_fingerprint());
     assert_eq!(a.summary(), b.summary());
+}
+
+#[test]
+fn cooked_recipe_persists_and_is_readable_after_restart() {
+    let dir = std::env::temp_dir().join(format!("mhqs-client-recipe-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("recipes.sqlite");
+
+    // Session 1: cook a dish; plating persists the generated recipe.
+    let Some(mut first) = open_session_with_db(
+        Some(db_path.clone()),
+        Some(ViewMode::ThirdPerson),
+        Some("low"),
+    ) else {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    };
+    let results = first.run_script(FULL_LOOP).expect("first session script");
+    let state = results
+        .last()
+        .and_then(|r| r.get("state"))
+        .expect("state output");
+    let recipe = &state["recipe"];
+    let recipe_id = recipe["id"].as_str().unwrap().to_string();
+    assert_eq!(recipe_id, "recipe:cabbage+chicken");
+    assert_eq!(recipe["style"], "清炖");
+    let groups = recipe["tag_groups"].as_array().unwrap();
+    assert!(groups.iter().any(|g| {
+        g["category"] == "flavor" && g["tags"].as_array().unwrap().iter().any(|t| t == "清甜")
+    }));
+    assert!(groups.iter().any(|g| {
+        g["category"] == "texture" && g["tags"].as_array().unwrap().iter().any(|t| t == "鲜嫩")
+    }));
+    let saved = state["store"]["recipes"].as_array().unwrap();
+    assert_eq!(saved.len(), 1, "plating should persist one recipe");
+    assert_eq!(saved[0]["id"], recipe_id);
+    assert_eq!(saved[0]["name"], recipe["name"]);
+    assert_eq!(saved[0]["tags"], recipe["tags"]);
+    assert!(state["store"]["error"].is_null());
+    drop(first);
+
+    // Session 2: a fresh process (new session) reads the same SQLite file.
+    let Some(mut second) = open_session_with_db(
+        Some(db_path.clone()),
+        Some(ViewMode::ThirdPerson),
+        Some("low"),
+    ) else {
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    };
+    let outputs = second.run_script("recipes; state").expect("second script");
+    let recipes = outputs[0]["recipes"].as_array().unwrap();
+    assert_eq!(recipes.len(), 1);
+    assert_eq!(recipes[0]["id"], recipe_id);
+    assert_eq!(recipes[0]["name"], recipe["name"]);
+    assert_eq!(recipes[0]["ingredients"], recipe["ingredients"]);
+    assert_eq!(recipes[0]["tags"], recipe["tags"]);
+    assert_eq!(recipes[0]["description"], recipe["description"]);
+    let state = &outputs[1]["state"];
+    assert_eq!(state["store"]["enabled"], true);
+    assert_eq!(state["store"]["recipes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        state["store"]["path"].as_str().unwrap(),
+        db_path.display().to_string()
+    );
+    assert!(
+        second.sim.last_recipe.is_none(),
+        "fresh session starts clean"
+    );
+    drop(second);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -22,7 +22,12 @@ const SUPERCOMPRESSION_NONE: u32 = 0;
 const SUPERCOMPRESSION_ZSTD: u32 = 2;
 const HEADER_LEN: usize = 80;
 const LEVEL_INDEX_LEN: usize = 24;
-const ZSTD_LEVEL: i32 = 3;
+/// Lowest accepted Zstandard compression level.
+pub const ZSTD_LEVEL_MIN: i32 = 1;
+/// Highest accepted Zstandard compression level.
+pub const ZSTD_LEVEL_MAX: i32 = 22;
+/// Default Zstandard level used for supercompressed KTX2 output.
+pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
 
 /// Options for KTX2 encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +36,8 @@ pub struct Ktx2EncodeOptions {
     pub writer: String,
     /// Apply Zstandard supercompression to each mip level.
     pub zstd_supercompress: bool,
+    /// Zstandard compression level (1..=22) when supercompression is enabled.
+    pub zstd_level: i32,
     /// Extra key/value metadata entries.
     pub kvd: Vec<(String, String)>,
 }
@@ -40,6 +47,7 @@ impl Default for Ktx2EncodeOptions {
         Self {
             writer: "mhqs-asset-baker".to_string(),
             zstd_supercompress: true,
+            zstd_level: DEFAULT_ZSTD_LEVEL,
             kvd: Vec::new(),
         }
     }
@@ -74,6 +82,14 @@ pub fn encode_ktx2(
             "texture has invalid dimensions or no levels".into(),
         ));
     }
+    if options.zstd_supercompress
+        && !(ZSTD_LEVEL_MIN..=ZSTD_LEVEL_MAX).contains(&options.zstd_level)
+    {
+        return Err(AssetError::Ktx2(format!(
+            "zstd level {} is out of range {ZSTD_LEVEL_MIN}..={ZSTD_LEVEL_MAX}",
+            options.zstd_level
+        )));
+    }
     let level_count = texture.levels.len();
     let vk_format = if texture.srgb {
         FORMAT_RGBA8_SRGB
@@ -90,16 +106,22 @@ pub fn encode_ktx2(
     let dfd_block = Block::Basic(basic).to_vec();
     let dfd_len = 4 + dfd_block.len();
 
-    let mut kvd_entries = Vec::with_capacity(options.kvd.len() + 1);
+    let mut kvd_entries = Vec::with_capacity(options.kvd.len() + 2);
     kvd_entries.push(("KTXwriter".to_string(), options.writer.clone()));
     kvd_entries.extend(options.kvd.iter().cloned());
+    if options.zstd_supercompress && !kvd_entries.iter().any(|(key, _)| key == "mhqs:zstd_level") {
+        kvd_entries.push((
+            "mhqs:zstd_level".to_string(),
+            options.zstd_level.to_string(),
+        ));
+    }
     let kvd = build_kvd(&kvd_entries);
 
     // Compress levels.
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(level_count);
     for level in &texture.levels {
         if options.zstd_supercompress {
-            let compressed = zstd::bulk::compress(level, ZSTD_LEVEL)
+            let compressed = zstd::bulk::compress(level, options.zstd_level)
                 .map_err(|err| AssetError::Zstd(err.to_string()))?;
             payloads.push(compressed);
         } else {
@@ -264,6 +286,7 @@ mod tests {
                     &Ktx2EncodeOptions {
                         writer: "test".into(),
                         zstd_supercompress: compress,
+                        zstd_level: DEFAULT_ZSTD_LEVEL,
                         kvd: vec![("mhqs:map".into(), "test".into())],
                     },
                 )
@@ -328,5 +351,69 @@ mod tests {
         )
         .unwrap();
         assert!(compressed.len() < raw.len());
+    }
+
+    #[test]
+    fn zstd_levels_and_switching_are_recorded_and_validated() {
+        let set = generate_pbr_set(SurfaceKind::Wood, 64, 42);
+        let mut sizes = Vec::new();
+        for level in [1, 3, 9] {
+            let bytes = encode_ktx2(
+                &set.orm,
+                &Ktx2EncodeOptions {
+                    zstd_supercompress: true,
+                    zstd_level: level,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let reader = ktx2::Reader::new(bytes.as_slice()).unwrap();
+            assert_eq!(reader.header().supercompression_scheme.unwrap().value(), 2);
+            let expected_level = level.to_string();
+            assert!(reader
+                .key_value_data()
+                .any(|(k, v)| k == "mhqs:zstd_level" && v == expected_level.as_bytes()));
+            assert_eq!(decode_ktx2(&bytes).unwrap().levels, set.orm.levels);
+            sizes.push(bytes.len());
+        }
+        assert!(
+            sizes[2] <= sizes[0],
+            "higher zstd level should not grow the file: {sizes:?}"
+        );
+
+        // With supercompression disabled the level is ignored and not written.
+        let raw = encode_ktx2(
+            &set.orm,
+            &Ktx2EncodeOptions {
+                zstd_supercompress: false,
+                zstd_level: 0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let reader = ktx2::Reader::new(raw.as_slice()).unwrap();
+        assert_eq!(
+            reader
+                .header()
+                .supercompression_scheme
+                .map(|scheme| scheme.value())
+                .unwrap_or(0),
+            0
+        );
+        assert!(!reader.key_value_data().any(|(k, _)| k == "mhqs:zstd_level"));
+        assert_eq!(decode_ktx2(&raw).unwrap().levels, set.orm.levels);
+
+        for bad in [0, -1, 23] {
+            let err = encode_ktx2(
+                &set.orm,
+                &Ktx2EncodeOptions {
+                    zstd_supercompress: true,
+                    zstd_level: bad,
+                    ..Default::default()
+                },
+            )
+            .unwrap_err();
+            assert!(err.to_string().contains("zstd level"), "{err}");
+        }
     }
 }

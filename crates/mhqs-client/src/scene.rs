@@ -68,6 +68,7 @@ fn solid_ktx2_three() -> Result<SolidKtx2, ClientError> {
             &Ktx2EncodeOptions {
                 writer: "mhqs-client/solid".into(),
                 zstd_supercompress: false,
+                zstd_level: 3,
                 kvd: Vec::new(),
             },
         )?)

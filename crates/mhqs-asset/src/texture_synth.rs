@@ -569,12 +569,13 @@ pub fn generate_pbr_set_serial(
     generate_pbr_set_impl(surface, size, seed, false)
 }
 
-/// Encode and write a PBR set as KTX2 files into `out_dir`.
+/// Encode and write a PBR set as KTX2 files into `out_dir` with explicit
+/// compression options (Zstd on/off, Zstd level, writer, extra metadata).
 /// Returns `(albedo_path, normal_path, orm_path)`.
-pub fn write_pbr_files(
+pub fn write_pbr_files_with_options(
     set: &PbrSet,
     out_dir: &std::path::Path,
-    zstd_supercompress: bool,
+    options: &ktx2::Ktx2EncodeOptions,
 ) -> Result<[std::path::PathBuf; 3], AssetError> {
     std::fs::create_dir_all(out_dir).map_err(|source| AssetError::Io {
         path: out_dir.display().to_string(),
@@ -586,18 +587,19 @@ pub fn write_pbr_files(
         ("normal", &set.normal),
         ("orm", &set.orm),
     ] {
-        let bytes = ktx2::encode_ktx2(
-            texture,
-            &ktx2::Ktx2EncodeOptions {
-                writer: "mhqs-asset-baker".to_string(),
-                zstd_supercompress,
-                kvd: vec![
-                    ("mhqs:surface".to_string(), set.surface.as_str().to_string()),
-                    ("mhqs:seed".to_string(), set.seed.to_string()),
-                    ("mhqs:map".to_string(), suffix.to_string()),
-                ],
-            },
-        )?;
+        let mut kvd = options.kvd.clone();
+        for (key, value) in [
+            ("mhqs:surface", set.surface.as_str().to_string()),
+            ("mhqs:seed", set.seed.to_string()),
+            ("mhqs:map", suffix.to_string()),
+        ] {
+            if !kvd.iter().any(|(existing, _)| existing == key) {
+                kvd.push((key.to_string(), value));
+            }
+        }
+        let mut level_options = options.clone();
+        level_options.kvd = kvd;
+        let bytes = ktx2::encode_ktx2(texture, &level_options)?;
         let path = out_dir.join(format!("{}_{}.ktx2", set.surface.as_str(), suffix));
         std::fs::write(&path, bytes).map_err(|source| AssetError::Io {
             path: path.display().to_string(),
@@ -607,6 +609,24 @@ pub fn write_pbr_files(
     }
     let [a, b, c] = [paths[0].clone(), paths[1].clone(), paths[2].clone()];
     Ok([a, b, c])
+}
+
+/// Encode and write a PBR set as KTX2 files into `out_dir`.
+/// Returns `(albedo_path, normal_path, orm_path)`.
+pub fn write_pbr_files(
+    set: &PbrSet,
+    out_dir: &std::path::Path,
+    zstd_supercompress: bool,
+) -> Result<[std::path::PathBuf; 3], AssetError> {
+    write_pbr_files_with_options(
+        set,
+        out_dir,
+        &ktx2::Ktx2EncodeOptions {
+            writer: "mhqs-asset-baker".to_string(),
+            zstd_supercompress,
+            ..Default::default()
+        },
+    )
 }
 
 #[cfg(test)]
@@ -670,5 +690,76 @@ mod tests {
     fn invalid_size_is_rejected() {
         assert!(generate_pbr_set_serial(SurfaceKind::Metal, 30, 1).is_err());
         assert!(generate_pbr_set_serial(SurfaceKind::Metal, 2, 1).is_err());
+    }
+
+    #[test]
+    fn pbr_files_switch_zstd_and_quality_levels() {
+        let dir = std::env::temp_dir().join(format!("mhqs-texture-options-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let set = generate_pbr_set(SurfaceKind::Brick, 32, 42);
+        let raw_dir = dir.join("raw");
+        let compressed_dir = dir.join("zstd9");
+        let raw_paths = write_pbr_files_with_options(
+            &set,
+            &raw_dir,
+            &ktx2::Ktx2EncodeOptions {
+                zstd_supercompress: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let compressed_paths = write_pbr_files_with_options(
+            &set,
+            &compressed_dir,
+            &ktx2::Ktx2EncodeOptions {
+                zstd_supercompress: true,
+                zstd_level: 9,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let expected = [&set.albedo, &set.normal, &set.orm];
+        let mut total_raw = 0usize;
+        let mut total_compressed = 0usize;
+        for (i, (raw_path, compressed_path)) in raw_paths.iter().zip(&compressed_paths).enumerate()
+        {
+            let raw_bytes = std::fs::read(raw_path).unwrap();
+            let compressed_bytes = std::fs::read(compressed_path).unwrap();
+            total_raw += raw_bytes.len();
+            total_compressed += compressed_bytes.len();
+            let raw_reader = ::ktx2::Reader::new(raw_bytes.as_slice()).unwrap();
+            let compressed_reader = ::ktx2::Reader::new(compressed_bytes.as_slice()).unwrap();
+            assert_eq!(
+                raw_reader
+                    .header()
+                    .supercompression_scheme
+                    .map(|scheme| scheme.value())
+                    .unwrap_or(0),
+                0
+            );
+            assert_eq!(
+                compressed_reader
+                    .header()
+                    .supercompression_scheme
+                    .unwrap()
+                    .value(),
+                2
+            );
+            assert!(compressed_reader
+                .key_value_data()
+                .any(|(k, v)| k == "mhqs:zstd_level" && v == b"9"));
+            assert!(compressed_reader
+                .key_value_data()
+                .any(|(k, v)| k == "mhqs:surface" && v == b"brick"));
+            let raw_decoded = ktx2::decode_ktx2(&raw_bytes).unwrap();
+            let compressed_decoded = ktx2::decode_ktx2(&compressed_bytes).unwrap();
+            assert_eq!(raw_decoded.levels, expected[i].levels);
+            assert_eq!(compressed_decoded.levels, expected[i].levels);
+        }
+        assert!(
+            total_compressed < total_raw,
+            "zstd output should be smaller: raw={total_raw} compressed={total_compressed}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -13,6 +13,7 @@ mhqs-core.workspace = true
 mhqs-asset.workspace = true
 mhqs-scene.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 sha2.workspace = true
 hex.workspace = true
 image.workspace = true

@@ -16,11 +16,14 @@ pub use audio_synth::{
     SFX_PRESETS,
 };
 pub use hash::{sha256_bytes, sha256_hex};
-pub use ktx2::{decode_ktx2, encode_ktx2, Ktx2EncodeOptions};
+pub use ktx2::{
+    decode_ktx2, encode_ktx2, Ktx2EncodeOptions, DEFAULT_ZSTD_LEVEL, ZSTD_LEVEL_MAX, ZSTD_LEVEL_MIN,
+};
 pub use library::{AssetHandle, AssetLibrary};
 pub use manifest::{AssetKind, AssetManifest, AssetMetadata, AssetStatus, ASSET_SCHEMA};
 pub use texture_synth::{
-    generate_mips, generate_pbr_set, write_pbr_files, PbrSet, SurfaceKind, TextureData,
+    generate_mips, generate_pbr_set, write_pbr_files, write_pbr_files_with_options, PbrSet,
+    SurfaceKind, TextureData,
 };
 
 #[derive(Debug, Error)]

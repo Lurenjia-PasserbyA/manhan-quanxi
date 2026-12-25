@@ -34,6 +34,7 @@ fn usage() -> &'static str {
      --screenshot <path>         render and save a PNG screenshot\n  \
      --state                     print JSON state summary after running\n  \
      --exit-after <seconds>      close the window after N seconds (smoke tests)\n  \
+     --db <path>                 persist generated recipes to a SQLite database\n  \
      --json                      print JSON output for scripts\n  \
      --help                      show this help"
 }
@@ -106,6 +107,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ => wgpu::Backends::all(),
         },
         exit_after_s: arg_value(&args, "--exit-after").and_then(|v| v.parse::<f32>().ok()),
+        db_path: arg_value(&args, "--db").map(PathBuf::from),
     };
 
     if !headless {

@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Persistence boundary: repository traits plus an in-memory adapter for tests.
-//! All records are descriptive (no scores, ratings or rankings). SQLite and
-//! object-storage adapters arrive in M2/M4 behind the same trait.
+//! Persistence boundary: repository traits plus in-memory and SQLite adapters.
+//! All records are descriptive (no scores, ratings or rankings).
+//!
+//! * [`MemoryRepository`] — deterministic in-memory adapter for tests.
+//! * [`SqliteRepository`] — file-backed MVP adapter with versioned migrations.
+
+pub mod sqlite;
 
 use std::collections::BTreeMap;
 
+use mhqs_game::Recipe;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use sqlite::{Migration, SqliteRepository, CURRENT_SCHEMA_VERSION, MIGRATIONS};
+
+/// Maximum character lengths for stored descriptive fields.
+pub const MAX_ID_CHARS: usize = 64;
+pub const MAX_NAME_CHARS: usize = 64;
+pub const MAX_TAG_CHARS: usize = 16;
+pub const MAX_TEXT_CHARS: usize = 512;
+pub const MAX_LIST_ITEMS: usize = 64;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum DataError {
@@ -18,6 +32,43 @@ pub enum DataError {
     Storage(String),
 }
 
+fn check_text(kind: &str, field: &str, value: &str, max: usize) -> Result<(), DataError> {
+    if value.chars().count() > max {
+        return Err(DataError::Conflict(format!(
+            "{kind} field `{field}` exceeds {max} characters"
+        )));
+    }
+    Ok(())
+}
+
+fn check_id(kind: &str, id: &str) -> Result<(), DataError> {
+    if id.trim().is_empty() {
+        return Err(DataError::Conflict(format!("{kind} id must not be empty")));
+    }
+    check_text(kind, "id", id, MAX_ID_CHARS)
+}
+
+fn check_list(kind: &str, field: &str, values: &[String]) -> Result<(), DataError> {
+    if values.len() > MAX_LIST_ITEMS {
+        return Err(DataError::Conflict(format!(
+            "{kind} field `{field}` exceeds {MAX_LIST_ITEMS} items"
+        )));
+    }
+    for value in values {
+        check_text(
+            kind,
+            field,
+            value,
+            if field == "tags" {
+                MAX_TAG_CHARS
+            } else {
+                MAX_NAME_CHARS
+            },
+        )?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerProfile {
     pub id: String,
@@ -25,6 +76,27 @@ pub struct PlayerProfile {
     /// Logical studio entity id; one profile may belong to one studio.
     pub studio: Option<String>,
     pub created_tick: u64,
+}
+
+impl PlayerProfile {
+    pub fn validate(&self) -> Result<(), DataError> {
+        check_id("profile", &self.id)?;
+        if self.display_name.trim().is_empty() {
+            return Err(DataError::Conflict(
+                "profile display_name must not be empty".into(),
+            ));
+        }
+        check_text(
+            "profile",
+            "display_name",
+            &self.display_name,
+            MAX_NAME_CHARS,
+        )?;
+        if let Some(studio) = &self.studio {
+            check_text("profile", "studio", studio, MAX_ID_CHARS)?;
+        }
+        Ok(())
+    }
 }
 
 /// A dish the kitchen has cooked; `recipe` keeps the descriptive recipe text.
@@ -36,6 +108,35 @@ pub struct RecipeRecord {
     pub tags: Vec<String>,
     pub description: String,
     pub first_cooked_tick: u64,
+}
+
+impl RecipeRecord {
+    /// Build a persistence record from a generated recipe.
+    pub fn from_recipe(recipe: &Recipe, first_cooked_tick: u64) -> Self {
+        Self {
+            id: recipe.id.clone(),
+            name: recipe.name.clone(),
+            ingredients: recipe
+                .ingredients
+                .iter()
+                .map(|kind| kind.as_str().to_string())
+                .collect(),
+            tags: recipe.tags.clone(),
+            description: recipe.description.clone(),
+            first_cooked_tick,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), DataError> {
+        check_id("recipe", &self.id)?;
+        if self.name.trim().is_empty() {
+            return Err(DataError::Conflict("recipe name must not be empty".into()));
+        }
+        check_text("recipe", "name", &self.name, MAX_NAME_CHARS)?;
+        check_list("recipe", "ingredients", &self.ingredients)?;
+        check_list("recipe", "tags", &self.tags)?;
+        check_text("recipe", "description", &self.description, MAX_TEXT_CHARS)
+    }
 }
 
 /// Outcome of one collaborative round, kept as an event log + descriptive
@@ -52,10 +153,30 @@ pub struct RoundRecord {
     pub summary: String,
 }
 
+impl RoundRecord {
+    pub fn validate(&self) -> Result<(), DataError> {
+        check_id("round", &self.id)?;
+        if self.map_id.trim().is_empty() {
+            return Err(DataError::Conflict("round map_id must not be empty".into()));
+        }
+        check_text("round", "map_id", &self.map_id, MAX_ID_CHARS)?;
+        if self.ended_tick < self.started_tick {
+            return Err(DataError::Conflict(
+                "round ended_tick must not precede started_tick".into(),
+            ));
+        }
+        check_list("round", "participants", &self.participants)?;
+        check_list("round", "dishes_served", &self.dishes_served)?;
+        check_list("round", "atmosphere_events", &self.atmosphere_events)?;
+        check_text("round", "summary", &self.summary, MAX_TEXT_CHARS)
+    }
+}
+
 pub trait Repository {
     fn save_profile(&mut self, profile: PlayerProfile) -> Result<(), DataError>;
     fn load_profile(&self, id: &str) -> Result<Option<PlayerProfile>, DataError>;
     fn record_recipe(&mut self, record: RecipeRecord) -> Result<(), DataError>;
+    fn load_recipe(&self, id: &str) -> Result<Option<RecipeRecord>, DataError>;
     fn list_recipes(&self) -> Result<Vec<RecipeRecord>, DataError>;
     fn save_round(&mut self, record: RoundRecord) -> Result<(), DataError>;
     fn load_round(&self, id: &str) -> Result<Option<RoundRecord>, DataError>;
@@ -85,9 +206,7 @@ impl MemoryRepository {
 
 impl Repository for MemoryRepository {
     fn save_profile(&mut self, profile: PlayerProfile) -> Result<(), DataError> {
-        if profile.id.trim().is_empty() {
-            return Err(DataError::Conflict("profile id must not be empty".into()));
-        }
+        profile.validate()?;
         self.profiles.insert(profile.id.clone(), profile);
         Ok(())
     }
@@ -97,9 +216,7 @@ impl Repository for MemoryRepository {
     }
 
     fn record_recipe(&mut self, record: RecipeRecord) -> Result<(), DataError> {
-        if record.id.trim().is_empty() {
-            return Err(DataError::Conflict("recipe id must not be empty".into()));
-        }
+        record.validate()?;
         // Keep the first time a recipe was cooked; refresh descriptive fields.
         self.recipes
             .entry(record.id.clone())
@@ -115,11 +232,16 @@ impl Repository for MemoryRepository {
         Ok(())
     }
 
+    fn load_recipe(&self, id: &str) -> Result<Option<RecipeRecord>, DataError> {
+        Ok(self.recipes.get(id).cloned())
+    }
+
     fn list_recipes(&self) -> Result<Vec<RecipeRecord>, DataError> {
         Ok(self.recipes.values().cloned().collect())
     }
 
     fn save_round(&mut self, record: RoundRecord) -> Result<(), DataError> {
+        record.validate()?;
         self.rounds.insert(record.id.clone(), record);
         Ok(())
     }
@@ -132,6 +254,7 @@ impl Repository for MemoryRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mhqs_game::{generate_recipe, IngredientKind};
 
     fn sample_recipe() -> RecipeRecord {
         RecipeRecord {
@@ -161,6 +284,10 @@ mod tests {
         );
         assert!(repo.record_recipe(sample_recipe()).is_ok());
         assert_eq!(repo.recipe_count(), 1);
+        assert_eq!(
+            repo.load_recipe("recipe:cabbage-chicken").unwrap(),
+            Some(sample_recipe())
+        );
         // Updating a recipe keeps the earliest first_cooked_tick.
         let mut updated = sample_recipe();
         updated.tags.push("新标签".into());
@@ -192,5 +319,67 @@ mod tests {
             })
             .is_err());
         assert_eq!(repo.round_count(), 1);
+    }
+
+    #[test]
+    fn validation_rejects_empty_and_overlong_records() {
+        let mut repo = MemoryRepository::new();
+        let mut bad_recipe = sample_recipe();
+        bad_recipe.id = " ".into();
+        assert!(matches!(
+            repo.record_recipe(bad_recipe),
+            Err(DataError::Conflict(_))
+        ));
+        let mut long_name = sample_recipe();
+        long_name.name = "菜".repeat(MAX_NAME_CHARS + 1);
+        assert!(matches!(
+            repo.record_recipe(long_name),
+            Err(DataError::Conflict(_))
+        ));
+        let mut long_tag = sample_recipe();
+        long_tag.tags.push("标".repeat(MAX_TAG_CHARS + 1));
+        assert!(matches!(
+            repo.record_recipe(long_tag),
+            Err(DataError::Conflict(_))
+        ));
+        let mut bad_round = RoundRecord {
+            id: "round:bad".into(),
+            map_id: "basic_kitchen".into(),
+            started_tick: 50,
+            ended_tick: 10,
+            participants: Vec::new(),
+            dishes_served: Vec::new(),
+            atmosphere_events: Vec::new(),
+            summary: String::new(),
+        };
+        assert!(matches!(
+            repo.save_round(bad_round.clone()),
+            Err(DataError::Conflict(_))
+        ));
+        bad_round.ended_tick = 60;
+        assert!(repo.save_round(bad_round).is_ok());
+        let profile = PlayerProfile {
+            id: "p".into(),
+            display_name: "名".repeat(MAX_NAME_CHARS + 1),
+            studio: None,
+            created_tick: 0,
+        };
+        assert!(matches!(
+            repo.save_profile(profile),
+            Err(DataError::Conflict(_))
+        ));
+    }
+
+    #[test]
+    fn recipe_record_converts_generated_recipe() {
+        let recipe = generate_recipe(&[IngredientKind::Cabbage, IngredientKind::Chicken]).unwrap();
+        let record = RecipeRecord::from_recipe(&recipe, 321);
+        assert_eq!(record.id, recipe.id);
+        assert_eq!(record.name, recipe.name);
+        assert_eq!(record.ingredients, vec!["cabbage", "chicken"]);
+        assert_eq!(record.tags, recipe.tags);
+        assert_eq!(record.description, recipe.description);
+        assert_eq!(record.first_cooked_tick, 321);
+        record.validate().unwrap();
     }
 }

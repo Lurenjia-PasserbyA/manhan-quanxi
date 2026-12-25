@@ -30,8 +30,9 @@ crate's repository and are covered by the SPDX identifiers below.
 | zstd | 0.13.6 | BSD-3-Clause | mhqs-asset | KTX2 supercompression (Zstd) |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | mhqs-net (M3 prep) | async utilities |
 | tokio | 1.55.0 | MIT | workspace (M3) | async runtime, reserved for server |
+| rusqlite | 0.41.1 | MIT | mhqs-data, client | M2 SQLite MVP persistence (`bundled` via libsqlite3-sys 0.39.1, MIT, embedded SQLite 3.54.1 public domain; hashlink 0.12.3 MIT OR Apache-2.0) |
 
-Declared but not yet linked in M1: `postcard`, `rusqlite`, `tungstenite`（M2/M3 将启用，届时补充版本与用途）。
+Declared but not yet linked in M2: `postcard`, `tungstenite`（M3 将启用，届时补充版本与用途）。
 
 ## Transitive advisories reviewed (cargo-deny)
 

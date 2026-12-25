@@ -13,6 +13,59 @@ pub enum IngredientCategory {
     Seasoning,
 }
 
+/// Grouping for descriptive recipe labels. Categories only organise words —
+/// they never carry weights, points or comparisons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DescriptorCategory {
+    Flavor,
+    Texture,
+    Aroma,
+    Appearance,
+    Occasion,
+    Custom,
+}
+
+impl DescriptorCategory {
+    pub const ALL: [DescriptorCategory; 6] = [
+        DescriptorCategory::Flavor,
+        DescriptorCategory::Texture,
+        DescriptorCategory::Aroma,
+        DescriptorCategory::Appearance,
+        DescriptorCategory::Occasion,
+        DescriptorCategory::Custom,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DescriptorCategory::Flavor => "flavor",
+            DescriptorCategory::Texture => "texture",
+            DescriptorCategory::Aroma => "aroma",
+            DescriptorCategory::Appearance => "appearance",
+            DescriptorCategory::Occasion => "occasion",
+            DescriptorCategory::Custom => "custom",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DescriptorCategory::Flavor => "风味",
+            DescriptorCategory::Texture => "口感",
+            DescriptorCategory::Aroma => "香气",
+            DescriptorCategory::Appearance => "色泽",
+            DescriptorCategory::Occasion => "场合",
+            DescriptorCategory::Custom => "自定",
+        }
+    }
+}
+
+/// One descriptive label paired with its category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DescriptorTag {
+    pub label: &'static str,
+    pub category: DescriptorCategory,
+}
+
 /// The ingredient roster available in the M1 kitchen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +197,101 @@ impl IngredientKind {
         }
     }
 
+    /// Categorised descriptive labels; labels and order match [`Self::tags`].
+    pub fn descriptors(self) -> &'static [DescriptorTag] {
+        use DescriptorCategory::*;
+        macro_rules! tag {
+            ($label:literal, $category:ident) => {
+                DescriptorTag {
+                    label: $label,
+                    category: $category,
+                }
+            };
+        }
+        match self {
+            IngredientKind::Cabbage => &[
+                tag!("清甜", Flavor),
+                tag!("脆嫩", Texture),
+                tag!("爽口", Texture),
+            ],
+            IngredientKind::Tofu => &[
+                tag!("柔嫩", Texture),
+                tag!("豆香", Aroma),
+                tag!("清淡", Flavor),
+            ],
+            IngredientKind::Pork => &[
+                tag!("丰腴", Texture),
+                tag!("香浓", Aroma),
+                tag!("油润", Texture),
+            ],
+            IngredientKind::Chicken => &[
+                tag!("鲜嫩", Texture),
+                tag!("醇香", Aroma),
+                tag!("家常", Occasion),
+            ],
+            IngredientKind::Fish => &[
+                tag!("鲜甜", Flavor),
+                tag!("细嫩", Texture),
+                tag!("清雅", Flavor),
+            ],
+            IngredientKind::Shrimp => &[
+                tag!("弹嫩", Texture),
+                tag!("鲜甜", Flavor),
+                tag!("海味", Aroma),
+            ],
+            IngredientKind::Mushroom => &[
+                tag!("醇厚", Flavor),
+                tag!("山珍", Occasion),
+                tag!("鲜香", Aroma),
+            ],
+            IngredientKind::BambooShoot => &[
+                tag!("脆爽", Texture),
+                tag!("清鲜", Flavor),
+                tag!("山珍", Occasion),
+            ],
+            IngredientKind::Rice => &[
+                tag!("软糯", Texture),
+                tag!("米香", Aroma),
+                tag!("温润", Flavor),
+            ],
+            IngredientKind::Egg => &[
+                tag!("滑嫩", Texture),
+                tag!("蛋香", Aroma),
+                tag!("金黄", Appearance),
+            ],
+            IngredientKind::Chili => &[
+                tag!("辛香", Aroma),
+                tag!("热烈", Flavor),
+                tag!("开胃", Flavor),
+            ],
+            IngredientKind::Scallion => &[
+                tag!("葱香", Aroma),
+                tag!("清新", Flavor),
+                tag!("提味", Aroma),
+            ],
+            IngredientKind::Ginger => &[
+                tag!("辛暖", Flavor),
+                tag!("去腥", Aroma),
+                tag!("提味", Aroma),
+            ],
+            IngredientKind::Garlic => &[
+                tag!("蒜香", Aroma),
+                tag!("浓郁", Flavor),
+                tag!("提味", Aroma),
+            ],
+            IngredientKind::SoySauce => &[
+                tag!("酱香", Aroma),
+                tag!("咸鲜", Flavor),
+                tag!("上色", Appearance),
+            ],
+            IngredientKind::StarAnise => &[
+                tag!("香料", Aroma),
+                tag!("回甘", Flavor),
+                tag!("醇厚", Flavor),
+            ],
+        }
+    }
+
     pub fn is_seasoning(self) -> bool {
         self.category() == IngredientCategory::Seasoning
     }
@@ -198,6 +346,26 @@ mod tests {
                 );
                 assert!(!tag.contains('分'), "tag {tag} looks numeric");
             }
+        }
+    }
+
+    #[test]
+    fn descriptors_match_flat_tags_and_have_categories() {
+        for kind in IngredientKind::ALL {
+            let descriptors = kind.descriptors();
+            assert_eq!(descriptors.len(), kind.tags().len(), "{kind:?}");
+            let labels: Vec<&str> = descriptors.iter().map(|d| d.label).collect();
+            assert_eq!(labels, kind.tags(), "{kind:?}");
+            for descriptor in descriptors {
+                assert!(!descriptor.category.label().is_empty());
+                assert_ne!(descriptor.category, DescriptorCategory::Custom);
+            }
+        }
+        // Category identifiers are unique and human readable.
+        let mut names = HashSet::new();
+        for category in DescriptorCategory::ALL {
+            assert!(names.insert(category.as_str()));
+            assert!(!category.label().is_empty());
         }
     }
 }

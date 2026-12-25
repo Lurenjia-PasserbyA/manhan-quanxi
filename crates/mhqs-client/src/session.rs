@@ -10,6 +10,7 @@ use glam::{Vec2, Vec3};
 use mhqs_animation::{AnimParams, AnimationController, Skeleton, StateMachineConfig};
 use mhqs_asset::{AssetKind, AssetLibrary};
 use mhqs_audio::{AudioEngine, Bus};
+use mhqs_data::{RecipeRecord, Repository, SqliteRepository};
 use mhqs_game::{ActionError, GameEvent, IngredientKind, KitchenSim, COOK_TICKS};
 use mhqs_render::renderer::{DirectionalLight, FrameScene, Renderer, RendererConfig};
 use mhqs_render::{QualityConfig, QualitySettings};
@@ -41,6 +42,9 @@ pub struct SessionConfig {
     pub backends: wgpu::Backends,
     /// Optional auto-exit after N seconds (used by windowed smoke tests).
     pub exit_after_s: Option<f32>,
+    /// Optional SQLite database path. When set, generated recipes are persisted
+    /// here and are readable again after restarting the client.
+    pub db_path: Option<PathBuf>,
 }
 
 impl Default for SessionConfig {
@@ -56,6 +60,7 @@ impl Default for SessionConfig {
             audio_device: false,
             backends: wgpu::Backends::all(),
             exit_after_s: None,
+            db_path: None,
         }
     }
 }
@@ -80,6 +85,10 @@ pub struct HeadlessSession {
     pub last_events: Vec<GameEvent>,
     pub asset_ids: Vec<String>,
     pub animation_config: StateMachineConfig,
+    /// Optional SQLite store for cooked recipes (`None` keeps everything in memory).
+    pub store: Option<SqliteRepository>,
+    pub store_path: Option<PathBuf>,
+    pub store_error: Option<String>,
     moved_this_tick: bool,
     anim_action: Option<String>,
     anim_hold: u32,
@@ -198,6 +207,11 @@ impl HeadlessSession {
             .iter()
             .map(|a| a.id.clone())
             .collect();
+        let store = match &config.db_path {
+            Some(path) => Some(SqliteRepository::open(path)?),
+            None => None,
+        };
+        let store_path = config.db_path.clone();
 
         let mut session = Self {
             root,
@@ -218,6 +232,9 @@ impl HeadlessSession {
             last_events: Vec::new(),
             asset_ids,
             animation_config,
+            store,
+            store_path,
+            store_error: None,
             moved_this_tick: false,
             anim_action: None,
             anim_hold: 0,
@@ -292,6 +309,9 @@ impl HeadlessSession {
                     self.anim_action = Some("cook".into());
                     self.anim_hold = COOK_TICKS;
                 }
+                GameEvent::DishPlated { .. } => {
+                    self.persist_last_recipe();
+                }
                 GameEvent::DishServed { .. } => {
                     self.anim_action = Some("serve".into());
                     self.anim_hold = 30;
@@ -303,6 +323,38 @@ impl HeadlessSession {
         if self.last_events.len() > 32 {
             let overflow = self.last_events.len() - 32;
             self.last_events.drain(0..overflow);
+        }
+    }
+
+    /// Persist the most recently plated recipe into the SQLite store (when a
+    /// database path was configured). Errors are recorded and never abort play.
+    fn persist_last_recipe(&mut self) {
+        if self.store.is_none() {
+            return;
+        }
+        let Some(recipe) = self.sim.last_recipe.clone() else {
+            return;
+        };
+        let record = RecipeRecord::from_recipe(&recipe, self.sim.tick);
+        let result = self
+            .store
+            .as_mut()
+            .expect("checked store above")
+            .record_recipe(record);
+        match result {
+            Ok(()) => self.store_error = None,
+            Err(err) => {
+                tracing::warn!("failed to persist recipe `{}`: {err}", recipe.id);
+                self.store_error = Some(err.to_string());
+            }
+        }
+    }
+
+    /// Recipes stored in the SQLite database, ordered by first cooked tick.
+    pub fn saved_recipes(&self) -> Result<Vec<RecipeRecord>, mhqs_data::DataError> {
+        match &self.store {
+            Some(store) => store.list_recipes(),
+            None => Ok(Vec::new()),
         }
     }
 
@@ -536,6 +588,10 @@ impl HeadlessSession {
     /// Structured state summary for CLI output, MCP assertions and tests.
     pub fn summary(&self) -> serde_json::Value {
         let p = self.sim.player.position;
+        let (saved_recipes, store_error) = match self.saved_recipes() {
+            Ok(recipes) => (recipes, self.store_error.clone()),
+            Err(err) => (Vec::new(), Some(err.to_string())),
+        };
         json!({
             "map_id": self.sim.map.map_id,
             "map_name": self.sim.map.name,
@@ -560,8 +616,15 @@ impl HeadlessSession {
             "recipe": self.sim.last_recipe.as_ref().map(|r| json!({
                 "id": r.id,
                 "name": r.name,
+                "style": r.style.label(),
+                "style_id": r.style.as_str(),
                 "ingredients": r.ingredients.iter().map(|k| k.as_str()).collect::<Vec<_>>(),
                 "tags": r.tags,
+                "tag_groups": r.tag_groups.iter().map(|g| json!({
+                    "category": g.category.as_str(),
+                    "label": g.category.label(),
+                    "tags": g.tags,
+                })).collect::<Vec<_>>(),
                 "description": r.description,
                 "steps": r.steps.iter().map(|s| s.label()).collect::<Vec<_>>(),
             })),
@@ -573,6 +636,12 @@ impl HeadlessSession {
             "fingerprint": self.sim.state_fingerprint(),
             "audio": self.audio.describe(),
             "assets": self.asset_ids,
+            "store": {
+                "enabled": self.store.is_some(),
+                "path": self.store_path.as_ref().map(|p| p.display().to_string()),
+                "error": store_error,
+                "recipes": recipe_records_json(&saved_recipes),
+            },
             "adapter": self.renderer.adapter_name(),
             "size": [self.width(), self.height()],
         })
@@ -687,6 +756,16 @@ impl HeadlessSession {
                 let written = self.screenshot(&path)?;
                 json!({"command": "screenshot", "ok": true, "path": written.display().to_string()})
             }
+            "recipes" => {
+                let recipes = self
+                    .saved_recipes()
+                    .map_err(|err| ClientError::Message(err.to_string()))?;
+                json!({
+                    "command": "recipes",
+                    "ok": true,
+                    "recipes": recipe_records_json(&recipes),
+                })
+            }
             "state" => json!({"command": "state", "ok": true, "state": self.summary()}),
             other => {
                 return Err(ClientError::Message(format!(
@@ -721,5 +800,21 @@ pub fn ingredient_roster() -> BTreeMap<&'static str, &'static str> {
     IngredientKind::ALL
         .iter()
         .map(|k| (k.as_str(), k.display_name()))
+        .collect()
+}
+
+fn recipe_records_json(records: &[RecipeRecord]) -> Vec<serde_json::Value> {
+    records
+        .iter()
+        .map(|record| {
+            json!({
+                "id": record.id,
+                "name": record.name,
+                "ingredients": record.ingredients,
+                "tags": record.tags,
+                "description": record.description,
+                "first_cooked_tick": record.first_cooked_tick,
+            })
+        })
         .collect()
 }

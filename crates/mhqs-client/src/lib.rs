@@ -10,6 +10,7 @@ pub mod window;
 use mhqs_animation::AnimError;
 use mhqs_asset::AssetError;
 use mhqs_audio::AudioError;
+use mhqs_data::DataError;
 use mhqs_render::RenderError;
 use mhqs_scene::MapError;
 use mhqs_ui::UiError;
@@ -34,6 +35,8 @@ pub enum ClientError {
     Animation(#[from] AnimError),
     #[error("ui error: {0}")]
     Ui(#[from] UiError),
+    #[error("data error: {0}")]
+    Data(#[from] DataError),
     #[error("io error at `{path}`: {source}")]
     Io {
         path: String,

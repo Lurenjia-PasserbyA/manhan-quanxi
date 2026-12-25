@@ -159,6 +159,7 @@ impl Server {
             audio_device: false,
             backends: wgpu::Backends::all(),
             exit_after_s: None,
+            db_path: None,
         };
         HeadlessSession::new(config).map_err(|e| e.to_string())
     }

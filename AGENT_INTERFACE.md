@@ -54,7 +54,12 @@ Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`�
 | `set_quality <low\|medium\|high>` | 切换画质档 |
 | `orbit <degrees>` / `zoom <factor>` | 俯视相机旋转 / 缩放 |
 | `render` / `screenshot [path]` | 渲染一帧 / 保存 PNG |
-| `state` | 返回完整状态摘要 JSON |
+| `recipes` | 列出 SQLite 仓储中已保存的菜谱（未启用 `--db` 时为空数组） |
+| `state` | 返回完整状态摘要 JSON（含 `recipe.style`/`recipe.tag_groups` 与 `store.recipes`） |
+
+## Recipe persistence (M2)
+
+`mhqs-client --db <path>` 启用 SQLite 仓储（`mhqs-data::SqliteRepository`）：装盘生成菜谱时自动保存，重启后通过 `recipes` 命令或状态摘要 `store.recipes` 读取。`mhqs-mcp` 保持无状态内存会话，不写数据库。
 
 ## Example (JSON-RPC over stdio)
 

@@ -29,6 +29,8 @@ jobs:
       - run: cargo check --workspace --all-targets
       - name: Verify official asset manifest
         run: cargo run -p mhqs-asset-baker --release -- verify --root .
+      - name: Lint official assets, maps and configs
+        run: cargo run -p mhqs-asset-baker --release -- lint --root .
       - name: Test (headless rendering on software Vulkan)
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json

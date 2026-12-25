@@ -70,7 +70,7 @@ ktx2 = "0.5"
 kira = { version = "0.9", default-features = false, features = ["cpal"] }
 fontdue = "0.9"
 postcard = { version = "1", features = ["alloc"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros", "signal"] }
 tungstenite = "0.24"
 rayon = "1"
