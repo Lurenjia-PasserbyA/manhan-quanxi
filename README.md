@@ -7,6 +7,8 @@
 - M1 计划：[docs/M1_PLAN.md](docs/M1_PLAN.md) · M1 验收报告：[docs/M1_REPORT.md](docs/M1_REPORT.md)
 - M2 验收报告：[docs/M2_REPORT.md](docs/M2_REPORT.md)
 - M3 验收报告：[docs/M3_REPORT.md](docs/M3_REPORT.md)
+- M4 验收报告：[docs/M4_REPORT.md](docs/M4_REPORT.md)
+- 网页演示（wasm）：<https://lurenjia-passerbya.github.io/manhan-quanxi/>
 - Agent 接口：[AGENT_INTERFACE.md](AGENT_INTERFACE.md)
 - 资产管线：[ASSET_PIPELINE.md](ASSET_PIPELINE.md) · 资产许可：[ASSETS_LICENSE.md](ASSETS_LICENSE.md) · 第三方声明：[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)
 
@@ -19,7 +21,7 @@
 
 ## 当前状态
 
-**M3 已完成：自研权威服务器、4–8 人联机、皮肤/视角/地图主题与氛围事件基础。**
+**M4 已完成：100 人扩展（AOI/增量快照/降级/带宽预算）、UGC 上传审核门、节日外观、宴会厅分区、路人氛围、参与型收集与 WebAssembly/GitHub Pages 演示。**
 
 - 核心：固定 30 Hz 整数纳秒时钟、确定性 ECS/调度/对象池、xoshiro256** RNG。
 - 场景与物理：地图 schema `mhqs.map.v1`（新增可选 `allowed_themes`）、AOI 栅格、AABB/扫掠滑墙碰撞、射线与触发区。
@@ -35,9 +37,13 @@
 - 交互：WASD/方向键移动、E/Space 交互、R/Q 切换食材、Tab 与 1/2/3 切视角、G 切画质、F 调试、Esc 退出。
 - 音频：kira 0.9 播放烘焙 WAV（main/sfx/ambience 总线），无设备时静音降级并记录日志。
 - 工具：`mhqs-asset-baker`、`mhqs-mcp`（stdio JSON-RPC：`scene_run`/`screenshot`/`assert_entity`/`assert_screen_nonblank`/`replay_hash`/`audio_describe`）、`mhqs-testkit`。
-- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（156 项）、`cargo deny check`、baker `verify`/`lint` 全部通过；无结算界面、无分数/排名/概率/支付。
+- 100 人扩展（M4）：`RoomSim` 上限 100 人；大房阈值（默认 12 人）以上启用每客户端 AOI（半径 4m、上限 150 实体）+ 增量 `DeltaSnapshot`，快照频率降至 15 Hz；`ServerMetrics` 记录 tick/快照 p95 与历史峰值；`QualityAdvice` 给出低/中/高档与 wasm/WebGL 限制（关模糊/MSAA、阴影降档）；`scale_100` 实测 tick p95 0.086 ms、快照 p95 325 B、平均 38.75 kbps。
+- UGC 审核门（M4）：迁移 v3 新增 assets/review_tasks/reports/collection_records；格式白名单 PNG/JPEG/KTX2、16 KiB 上限、SHA-256 去重、风险标记扫描；流程 raw → scan → pending_review → approve/reject → takedown；仅 `approved` 进入清单与下发；举报落表不自动下架；上传 3 次/10 分钟、举报 5 次/分钟限流。
+- 节日与内容（M4）：`configs/festivals.json` 6 个节日（仅外观配置，lint 禁止数值加成/概率/价格词），服务器时钟判定 active/upcoming；`maps/banquet_hall.json` 8 分区、18 桌 × 6 座、65 出生点、48 路人生成点；`AmbientSim` 确定性路人反应（开席/共食/举杯/庆祝/散席）；`CollectionBook` 参与型收集（菜谱/皮肤/地图/节日），无完成度/分数/排名；资产清单重烘为 27 项。
+- WebAssembly 与部署（M4）：`crates/mhqs-web` 无 wasm-bindgen 显式导出（ABI v4）与 JSON 命令桥；`web/` Canvas2D 演示页（分区/路人/交互/开席/节日/收集/100 人模拟）；`scripts/build_web.sh` 构建到 `docs/`；GitHub Pages 由 `main` 的 `/docs` 发布。
+- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（183 项，1 ignored）、`cargo deny check`、baker `verify`/`lint` 全部通过；无结算界面、无分数/排名/概率/支付。
 
-M4–M5（100 人扩展与 UGC/节日、WebAssembly 与 GitHub Pages 部署、运维发布）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
+M5（部署、日志、监控、备份、100 人回归、开源发布合规与 Agent 工作流）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
 
 ## 截图（无头软件 Vulkan 渲染）
 
@@ -87,10 +93,16 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
   cargo run -p mhqs-client -- --headless --root . --db target/m2_smoke/recipes.sqlite \
   --script "recipes" --json
 
-# 权威服务器（M3）
+# 权威服务器（M3/M4）
 cargo run -p mhqs-server -- --root . --addr 127.0.0.1:7777 --max-players 8
 # 8 客户端联机演示（同步/裁决/视角/皮肤/主题/氛围事件/重连）
 ./scripts/smoke_m3.sh
+# M4 冒烟：分区/节日/路人/收集/UGC 审核门/100 人压测/wasm 构建
+./scripts/smoke_m4.sh
+# 启用 UGC 本地存储（上传/审核/举报/收集持久化）
+cargo run -p mhqs-server -- --root . --ugc-dir target/ugc
+# 本地预览网页演示（产物在 docs/）
+python3 -m http.server 8099 --bind 127.0.0.1 --directory docs
 
 # 交互窗口（本机桌面）
 cargo run -p mhqs-client -- --root .
@@ -117,7 +129,8 @@ crates/                 自研引擎与游戏 crate
   mhqs-net/             长度前缀分帧、限流、异步 TCP 客户端（M3）
   mhqs-game/            食材、菜谱生成、厨房/多人房间规则、导航、布局
   mhqs-client/          客户端库与可执行（无头脚本会话 + winit 窗口）
-  mhqs-server/          权威服务器：30 Hz tick / 20 Hz 快照（M3）
+  mhqs-server/          权威服务器：30 Hz tick / 20 Hz 快照，大房 15 Hz AOI 增量（M3/M4）
+  mhqs-web/             WebAssembly 演示导出（无 wasm-bindgen，ABI v4，M4）
   mhqs-data/            仓储 trait、内存实现与 SQLite 仓储（M2）
   mhqs-testkit/         截图统计、差异比较、确定性回放辅助
   mhqs-mcp/             MCP（stdio）Agent 接口服务

@@ -1489,6 +1489,7 @@ dependencies = [
 name = "mhqs-protocol"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -1527,7 +1528,10 @@ dependencies = [
 name = "mhqs-server"
 version = "0.1.0"
 dependencies = [
+ "glam",
+ "hex",
  "mhqs-core",
+ "mhqs-data",
  "mhqs-game",
  "mhqs-net",
  "mhqs-protocol",
@@ -1562,6 +1566,17 @@ dependencies = [
  "mhqs-core",
  "mhqs-render",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "mhqs-web"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "mhqs-game",
+ "mhqs-scene",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

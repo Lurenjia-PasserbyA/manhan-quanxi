@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Authoritative room server entry point (M3).
+//! Authoritative room server entry point (M4).
 //!
 //! `mhqs-server --addr 127.0.0.1:7777 --root .` runs the tokio 30 Hz tick /
-//! 20 Hz snapshot server. `--check` keeps the M1 map/simulation probe.
+//! 20 Hz snapshot server (15 Hz AOI deltas above the large-room threshold).
+//! `--check` validates map/simulation and prints a JSON probe.
 
+use std::sync::Arc;
+
+use mhqs_data::UgcService;
 use mhqs_game::KitchenSim;
 use mhqs_protocol::{negotiate, ClientHello, PROTOCOL_VERSION};
 use mhqs_scene::MapDefinition;
@@ -25,10 +29,11 @@ fn print_help() {
          --map <path>              map file (default <root>/maps/basic_kitchen.json)\n  \
          --addr <ip:port>          listen address (default 127.0.0.1:7777, :0 = ephemeral)\n  \
          --room <id>               room id (default 1)\n  \
-         --max-players <n>         room capacity (default 8, max 64)\n  \
+         --max-players <n>         room capacity (default 8, max 100)\n  \
          --tick-hz <n>             simulation tick rate (default 30)\n  \
          --snapshot-hz <n>         snapshot broadcast rate (default 20)\n  \
          --reconnect-seconds <s>   reconnect window (default 120)\n  \
+         --ugc-dir <dir>           enable UGC upload/review storage under <dir>/ugc\n  \
          --check                   validate map/simulation and print a JSON report\n  \
          --help                    show this help"
     );
@@ -73,8 +78,10 @@ async fn main() {
             "banquet_tables": sim.map.banquet_tables.len(),
             "fingerprint": sim.state_fingerprint(),
             "status": "ok",
-            "mode": "m3-authoritative",
+            "mode": "m4-scale",
             "themes": sim.map.available_themes(),
+            "regions": sim.map.region_ids(),
+            "ambient_npcs": sim.map.ambient_spawns.len(),
         });
         println!(
             "{}",
@@ -103,6 +110,20 @@ async fn main() {
     config.tick_hz = tick_hz;
     config.snapshot_hz = snapshot_hz;
     config.reconnect_ticks = reconnect_seconds.saturating_mul(tick_hz as u64);
+    if let Some(dir) = arg_value(&args, "--ugc-dir") {
+        let dir = std::path::PathBuf::from(dir);
+        let db = dir.join("ugc.sqlite3");
+        match UgcService::open(&dir, &db) {
+            Ok(service) => config.ugc = Some(Arc::new(service)),
+            Err(err) => {
+                eprintln!(
+                    "mhqs-server: failed to open ugc dir {}: {err}",
+                    dir.display()
+                );
+                std::process::exit(1);
+            }
+        }
+    }
 
     match spawn_server(config.clone()).await {
         Ok(server) => {

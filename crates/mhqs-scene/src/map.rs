@@ -12,8 +12,18 @@ use thiserror::Error;
 pub const MAP_SCHEMA: &str = "mhqs.map.v1";
 pub const ALLOWED_VIEWS: [&str; 3] = ["first_person", "third_person", "top_down"];
 pub const WORKSTATION_KINDS: [&str; 4] = ["pantry", "prep_table", "stove", "serving_counter"];
-pub const REGION_KINDS: [&str; 3] = ["kitchen", "dining", "pass"];
+pub const REGION_KINDS: [&str; 7] = [
+    "kitchen",
+    "dining",
+    "pass",
+    "courtyard",
+    "private_room",
+    "viewing",
+    "market",
+];
 pub const PROP_KINDS: [&str; 4] = ["lantern", "shelf", "plant", "banner"];
+/// Ambient passer-by kinds (presentation only).
+pub const AMBIENT_NPC_KINDS: [&str; 5] = ["stroller", "guest", "child", "vendor", "elder"];
 
 #[derive(Debug, Error)]
 pub enum MapError {
@@ -168,6 +178,24 @@ fn default_scale() -> f32 {
     1.0
 }
 
+fn default_roam_radius() -> f32 {
+    2.0
+}
+
+/// Spawn definition for an ambient passer-by (pure atmosphere, no gameplay
+/// effect, never participates in scoring or adjudication).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AmbientSpawnDef {
+    pub id: String,
+    pub kind: String,
+    pub position: [f32; 3],
+    #[serde(default)]
+    pub yaw_deg: f32,
+    #[serde(default = "default_roam_radius")]
+    pub roam_radius: f32,
+}
+
 /// Complete map definition loaded from `maps/*.json`.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -189,6 +217,9 @@ pub struct MapDefinition {
     pub banquet_tables: Vec<BanquetTableDef>,
     #[serde(default)]
     pub props: Vec<PropDef>,
+    /// Ambient passers-by (M4, presentation only).
+    #[serde(default)]
+    pub ambient_spawns: Vec<AmbientSpawnDef>,
     /// Theme ids selectable in this map (empty means only `theme_id`).
     #[serde(default)]
     pub allowed_themes: Vec<String>,
@@ -429,6 +460,38 @@ impl MapDefinition {
             }
         }
 
+        let mut ambient_ids = HashSet::new();
+        for spawn in &self.ambient_spawns {
+            if !ambient_ids.insert(spawn.id.clone()) {
+                return Err(MapError::DuplicateId {
+                    kind: "ambient_spawn",
+                    id: spawn.id.clone(),
+                });
+            }
+            if !AMBIENT_NPC_KINDS.contains(&spawn.kind.as_str()) {
+                return Err(MapError::UnknownKind {
+                    kind: "ambient_spawn",
+                    value: spawn.kind.clone(),
+                    allowed: AMBIENT_NPC_KINDS.join(", "),
+                });
+            }
+            let field = format!("ambient_spawns.{}", spawn.id);
+            check_finite(&field, &spawn.position)?;
+            check_finite(&field, &[spawn.yaw_deg, spawn.roam_radius])?;
+            if !self.room.contains_xz(Vec3::from_array(spawn.position)) {
+                return Err(MapError::InvalidField {
+                    field,
+                    reason: format!("position {:?} lies outside the room", spawn.position),
+                });
+            }
+            if spawn.roam_radius <= 0.0 {
+                return Err(MapError::InvalidField {
+                    field,
+                    reason: "roam_radius must be greater than zero".into(),
+                });
+            }
+        }
+
         if !self.allowed_themes.is_empty() {
             let mut theme_ids = HashSet::new();
             for theme in &self.allowed_themes {
@@ -496,6 +559,31 @@ impl MapDefinition {
 
     pub fn table(&self, id: &str) -> Option<&BanquetTableDef> {
         self.banquet_tables.iter().find(|t| t.id == id)
+    }
+
+    pub fn region(&self, id: &str) -> Option<&RegionDef> {
+        self.regions.iter().find(|region| region.id == id)
+    }
+
+    pub fn region_ids(&self) -> Vec<String> {
+        self.regions
+            .iter()
+            .map(|region| region.id.clone())
+            .collect()
+    }
+
+    /// First region containing the point (map order is authoritative).
+    pub fn region_id_at(&self, point: Vec3) -> Option<&str> {
+        self.regions
+            .iter()
+            .find(|region| region.contains_xz(point))
+            .map(|region| region.id.as_str())
+    }
+
+    pub fn region_id_at_or_default(&self, point: Vec3) -> String {
+        self.region_id_at(point)
+            .map(str::to_string)
+            .unwrap_or_else(|| "default".to_string())
     }
 
     pub fn allowed_views_fmt(&self) -> String {
@@ -570,6 +658,82 @@ mod tests {
         );
         assert!(map.allows_theme("farm_banquet"));
         assert!(!map.allows_theme("cyber_banquet"));
+    }
+
+    #[test]
+    fn banquet_hall_is_zoned_and_has_ambient_spawns() {
+        let map = MapDefinition::load(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../maps/banquet_hall.json"
+        ))
+        .unwrap();
+        assert_eq!(map.map_id, "banquet_hall");
+        assert_eq!(map.theme_id, "tang_banquet");
+        assert!(map.region_ids().len() >= 8);
+        assert_eq!(map.region("courtyard").unwrap().kind, "courtyard");
+        assert_eq!(map.region("private_room").unwrap().kind, "private_room");
+        assert_eq!(map.region("viewing").unwrap().kind, "viewing");
+        assert_eq!(map.region("market").unwrap().kind, "market");
+        assert_eq!(
+            map.region_id_at(Vec3::new(22.0, 0.0, -10.0)),
+            Some("courtyard")
+        );
+        assert_eq!(
+            map.region_id_at(Vec3::new(0.0, 0.0, 0.0)),
+            Some("dining_main")
+        );
+        assert_eq!(map.ambient_spawns.len(), 48);
+        assert!(map
+            .ambient_spawns
+            .iter()
+            .all(|spawn| AMBIENT_NPC_KINDS.contains(&spawn.kind.as_str())));
+        assert!(map.banquet_tables.len() >= 12);
+        assert!(map.spawn_points.len() >= 60);
+    }
+
+    #[test]
+    fn ambient_spawn_validation_rejects_bad_entries() {
+        let json = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../maps/banquet_hall.json"
+        ))
+        .unwrap();
+        let map: MapDefinition = serde_json::from_str(&json).unwrap();
+
+        let mut bad_kind = map.clone();
+        bad_kind.ambient_spawns[0].kind = "referee".into();
+        assert!(matches!(
+            bad_kind.validate(),
+            Err(MapError::UnknownKind {
+                kind: "ambient_spawn",
+                ..
+            })
+        ));
+
+        let mut dup = map.clone();
+        let copy = dup.ambient_spawns[0].clone();
+        dup.ambient_spawns.push(copy);
+        assert!(matches!(
+            dup.validate(),
+            Err(MapError::DuplicateId {
+                kind: "ambient_spawn",
+                ..
+            })
+        ));
+
+        let mut outside = map.clone();
+        outside.ambient_spawns[0].position = [999.0, 0.0, 0.0];
+        assert!(matches!(
+            outside.validate(),
+            Err(MapError::InvalidField { .. })
+        ));
+
+        let mut zero_roam = map;
+        zero_roam.ambient_spawns[0].roam_radius = 0.0;
+        assert!(matches!(
+            zero_roam.validate(),
+            Err(MapError::InvalidField { .. })
+        ));
     }
 
     #[test]

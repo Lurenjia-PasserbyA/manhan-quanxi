@@ -6,6 +6,7 @@
 //! * [`SqliteRepository`] — file-backed MVP adapter with versioned migrations.
 
 pub mod sqlite;
+pub mod ugc;
 
 use std::collections::BTreeMap;
 
@@ -14,6 +15,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use sqlite::{Migration, SqliteRepository, CURRENT_SCHEMA_VERSION, MIGRATIONS};
+pub use ugc::{
+    scan_risk_flags, sniff_mime, AssetRecord, AssetStatus, ReportRecord, ReviewTaskRecord,
+    SubmitOutcome, UgcError, UgcService, UGC_ALLOWED_MIMES, UGC_MAX_BYTES, UGC_REPORT_REASONS,
+    UGC_REPORT_TARGETS, UGC_ZONES,
+};
 
 /// Maximum character lengths for stored descriptive fields.
 pub const MAX_ID_CHARS: usize = 64;

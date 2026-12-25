@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::ambient::AmbientSim;
 use crate::ingredient::IngredientKind;
 use crate::kitchen::{
     ActionError, GameEvent, PlatedDish, PrepItem, StationState, WokItem, CHOP_TICKS, COOK_TICKS,
@@ -27,7 +28,12 @@ use crate::recipe::{generate_recipe, Recipe};
 /// Fixed simulation step (30 Hz).
 pub const FIXED_DT: f32 = 1.0 / 30.0;
 pub const DEFAULT_MAX_PLAYERS: usize = 8;
-pub const MAX_ROOM_PLAYERS: usize = 64;
+pub const MAX_ROOM_PLAYERS: usize = 100;
+/// Default AOI radius (metres) used by large-room snapshots. 100-player rooms
+/// intentionally shrink the AOI to stay inside the 48 kbps client budget.
+pub const DEFAULT_AOI_RADIUS: f32 = 4.0;
+/// Hard cap on entities per player snapshot.
+pub const DEFAULT_AOI_MAX_ENTITIES: usize = 150;
 pub const MAX_PLAYER_NAME_CHARS: usize = 24;
 /// 120 s reconnect window at 30 Hz.
 pub const DEFAULT_RECONNECT_TICKS: u64 = 30 * 120;
@@ -272,6 +278,10 @@ pub struct RoomSim {
     pub atmosphere_events: Vec<AtmosphereEvent>,
     pub last_recipe: Option<Recipe>,
     pub log: Vec<String>,
+    /// Ambient passers-by (presentation only, never part of adjudication).
+    pub ambient: AmbientSim,
+    player_regions: BTreeMap<u64, String>,
+    pending_region_changes: Vec<(u64, String)>,
     next_player_id: u64,
     next_event_id: u64,
     last_banquet_tick: Option<u64>,
@@ -310,6 +320,7 @@ impl RoomSim {
         }
         let colliders = build_colliders(&map);
         let nav = NavGrid::with_colliders(&map, colliders.clone(), 0.35, PlayerBody::default());
+        let ambient = AmbientSim::from_map(&map);
         let theme_id = map.theme_id.clone();
         Self {
             room_id,
@@ -324,6 +335,9 @@ impl RoomSim {
             atmosphere_events: Vec::new(),
             last_recipe: None,
             log: Vec::new(),
+            ambient,
+            player_regions: BTreeMap::new(),
+            pending_region_changes: Vec::new(),
             next_player_id: 1,
             next_event_id: 1,
             last_banquet_tick: None,
@@ -345,6 +359,10 @@ impl RoomSim {
         self.map.available_themes()
     }
 
+    pub fn available_regions(&self) -> Vec<String> {
+        self.map.region_ids()
+    }
+
     pub fn available_skins(&self) -> Vec<String> {
         SKINS.iter().map(|skin| skin.id.to_string()).collect()
     }
@@ -355,6 +373,59 @@ impl RoomSim {
 
     pub fn allowed_view(&self, view: RoomView) -> bool {
         self.map.allowed_views.iter().any(|v| v == view.as_str())
+    }
+
+    /// Authoritative zone id for a player derived from its current position.
+    pub fn player_region(&self, player_id: u64) -> String {
+        self.players
+            .get(&player_id)
+            .map(|player| self.map.region_id_at_or_default(player.position))
+            .unwrap_or_else(|| "default".to_string())
+    }
+
+    /// Drain zone transitions detected by [`Self::tick`].
+    pub fn take_region_changes(&mut self) -> Vec<(u64, String)> {
+        std::mem::take(&mut self.pending_region_changes)
+    }
+
+    /// Toggle festival visuals on ambient passers-by (no gameplay effect).
+    pub fn set_festival_active(&mut self, active: bool) {
+        self.ambient.set_festival_active(active);
+    }
+
+    /// AOI selection for large rooms: the viewer itself plus the nearest
+    /// players within `radius`, capped at `max_entities`.
+    pub fn visible_player_ids(&self, viewer_id: u64, radius: f32, max_entities: usize) -> Vec<u64> {
+        let Some(viewer) = self.players.get(&viewer_id) else {
+            return Vec::new();
+        };
+        if max_entities == 0 {
+            return Vec::new();
+        }
+        let mut visible: Vec<u64> = vec![viewer_id];
+        let mut others: Vec<(f32, u64)> = self
+            .players
+            .values()
+            .filter(|player| player.id != viewer_id)
+            .filter_map(|player| {
+                let dx = player.position.x - viewer.position.x;
+                let dz = player.position.z - viewer.position.z;
+                let distance_sq = dx * dx + dz * dz;
+                (distance_sq <= radius * radius).then_some((distance_sq, player.id))
+            })
+            .collect();
+        others.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        for (_, id) in others {
+            if visible.len() >= max_entities {
+                break;
+            }
+            visible.push(id);
+        }
+        visible
     }
 
     fn make_token(&self, player_id: u64, name: &str) -> String {
@@ -432,6 +503,8 @@ impl RoomSim {
             last_banquet_tick: None,
         };
         self.players.insert(player_id, player);
+        let region = self.player_region(player_id);
+        self.player_regions.insert(player_id, region);
         Ok(JoinedPlayer {
             player_id,
             session_token,
@@ -505,6 +578,7 @@ impl RoomSim {
             .collect();
         for id in &expired {
             self.players.remove(id);
+            self.player_regions.remove(id);
         }
         expired
     }
@@ -1014,6 +1088,7 @@ impl RoomSim {
             let overflow = self.atmosphere_events.len() - MAX_ATMOSPHERE_HISTORY;
             self.atmosphere_events.drain(0..overflow);
         }
+        self.ambient.on_atmosphere(kind);
         event
     }
 
@@ -1114,6 +1189,27 @@ impl RoomSim {
         for event in &events {
             self.record(event);
         }
+        // Zone transitions (position-derived, server authoritative).
+        let transitions: Vec<(u64, String)> = self
+            .players
+            .values()
+            .filter(|player| player.connected)
+            .filter_map(|player| {
+                let region = self.map.region_id_at_or_default(player.position);
+                let changed = self
+                    .player_regions
+                    .get(&player.id)
+                    .map(|current| current != &region)
+                    .unwrap_or(true);
+                changed.then_some((player.id, region))
+            })
+            .collect();
+        for (player_id, region) in transitions {
+            self.player_regions.insert(player_id, region.clone());
+            self.pending_region_changes.push((player_id, region));
+        }
+        // Ambient passers-by animate independently of authoritative state.
+        self.ambient.tick(&self.map);
         events
     }
 
@@ -1156,6 +1252,16 @@ impl RoomSim {
             out.push_str(&format!(
                 "atmo:{}:{}:{}:{};",
                 event.event_id, event.kind, event.player_id, event.tick
+            ));
+        }
+        for npc in &self.ambient.npcs {
+            out.push_str(&format!(
+                "amb:{}:{}:{:.3}:{:.3}:{:.3};",
+                npc.id,
+                npc.state.as_str(),
+                npc.position.x,
+                npc.position.z,
+                npc.yaw
             ));
         }
         out
@@ -1688,6 +1794,65 @@ mod tests {
         ));
         assert!(room.players.is_empty());
         assert!(room.add_player("新客", None, None, None).is_ok());
+    }
+
+    #[test]
+    fn m4_banquet_hall_supports_100_players_aoi_regions_and_ambient() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let hall = MapDefinition::load(root.join("maps/banquet_hall.json")).unwrap();
+        let mut room = RoomSim::new(1, hall.clone(), MAX_ROOM_PLAYERS);
+        assert_eq!(room.available_regions(), hall.region_ids());
+        assert!(!room.ambient.is_empty());
+        for index in 0..MAX_ROOM_PLAYERS {
+            let joined = room
+                .add_player(&format!("食客{}", index + 1), None, None, None)
+                .unwrap();
+            assert_eq!(joined.player_id, index as u64 + 1);
+        }
+        assert!(matches!(
+            room.add_player("第101人", None, None, None),
+            Err(RoomError::RoomFull { max: 100 })
+        ));
+        // AOI keeps each viewer's entity count bounded and always includes self.
+        let visible = room.visible_player_ids(1, DEFAULT_AOI_RADIUS, DEFAULT_AOI_MAX_ENTITIES);
+        assert!(visible.contains(&1));
+        assert!(visible.len() <= DEFAULT_AOI_MAX_ENTITIES);
+        assert!(
+            visible.len() < MAX_ROOM_PLAYERS,
+            "AOI should cull distant players"
+        );
+        let ceiling = room.visible_player_ids(1, 1000.0, 10);
+        assert_eq!(ceiling.len(), 10);
+        assert_eq!(
+            room.visible_player_ids(999, DEFAULT_AOI_RADIUS, 10),
+            Vec::<u64>::new()
+        );
+
+        // Zone ids are derived from authoritative positions and emit transitions.
+        let start_region = room.player_region(1);
+        assert!(!start_region.is_empty());
+        room.players.get_mut(&1).unwrap().position = Vec3::new(22.0, 0.0, -10.0);
+        room.tick();
+        let changes = room.take_region_changes();
+        assert!(changes.contains(&(1, "courtyard".to_string())));
+        assert_eq!(room.player_region(1), "courtyard");
+        assert!(room.take_region_changes().is_empty());
+
+        // Ambient passers-by respond visually to festival and atmosphere flags.
+        room.set_festival_active(true);
+        assert!(room
+            .ambient
+            .npcs
+            .iter()
+            .any(|npc| npc.state == crate::ambient::AmbientState::LionDance));
+        room.request_banquet(1, "open", None).unwrap();
+        assert!(room
+            .ambient
+            .npcs
+            .iter()
+            .any(|npc| npc.state == crate::ambient::AmbientState::Seated));
+        room.tick();
+        assert_eq!(room.state_fingerprint(), room.state_fingerprint());
     }
 
     #[test]

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "mhqs-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mhqs-game.workspace = true
+mhqs-scene.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The wasm ABI boundary needs `#[no_mangle] pub extern "C"` shims, which the
+# workspace `unsafe_code = "forbid"` lint treats as unsafe. This crate contains
+# no `unsafe` blocks or pointer dereferences whatsoever: JS only copies bytes
+# into a thread-local Vec scratch buffer and reads the response back.
+[lints.rust]
+unsafe_code = "allow"

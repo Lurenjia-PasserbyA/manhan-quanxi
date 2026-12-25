@@ -224,7 +224,7 @@
       "path": "assets/official/ui/NotoSansSC-subset.otf",
       "source": "google:noto-sans-cjk-sc (subset by mhqs-asset-baker)",
       "license": "OFL-1.1",
-      "sha256": "00681862b56dfbf08c906838e6ae754b4d98949d486e6941bf036ca7eaed3962",
+      "sha256": "6d763110a91d5d3cccb29afc65cec21f826c0aa8afab86c7a32e7d1e33e28712",
       "status": "approved",
       "version": 1,
       "seed": null,
@@ -248,7 +248,7 @@
       "path": "assets/official/ui/charset.txt",
       "source": "derived:source-charset-scan",
       "license": "Apache-2.0",
-      "sha256": "df79de88834dc15341cb203e41aa5a43e6a7451ef8cdd5c40f6587bc30433e7c",
+      "sha256": "2824ee16619628338b39431bd9313d57176ad5c4496039d861142ead00137743",
       "status": "approved",
       "version": 1,
       "seed": null,
@@ -265,6 +265,18 @@
       "version": 1,
       "seed": null,
       "description": "基础厨房/餐厅地图"
+    },
+    {
+      "id": "map.banquet_hall",
+      "kind": "map",
+      "path": "maps/banquet_hall.json",
+      "source": "mhqs:official",
+      "license": "Apache-2.0",
+      "sha256": "0e01e98a2bb29421096984c8b298891bf22bb5ab3a905af88fa0360e07b3b97a",
+      "status": "approved",
+      "version": 1,
+      "seed": null,
+      "description": "长街宴宴会厅分区地图（多区域/多主题/路人氛围）"
     },
     {
       "id": "config.engine",
@@ -301,6 +313,18 @@
       "version": 1,
       "seed": null,
       "description": "动画状态机配置"
+    },
+    {
+      "id": "config.festivals",
+      "kind": "config",
+      "path": "configs/festivals.json",
+      "source": "mhqs:official",
+      "license": "Apache-2.0",
+      "sha256": "ff365c0baf1f028560637a9c85bc00068d0e737d177535b43fb0675f74bba360",
+      "status": "approved",
+      "version": 1,
+      "seed": null,
+      "description": "节日外观配置（无数值加成）"
     }
   ]
 }

@@ -556,6 +556,15 @@ fn write_manifest(root: &Path, seed: u64) -> Result<(), String> {
         None,
         Some("基础厨房/餐厅地图"),
     )?;
+    add(
+        "map.banquet_hall",
+        AssetKind::Map,
+        "maps/banquet_hall.json",
+        "mhqs:official",
+        apache,
+        None,
+        Some("长街宴宴会厅分区地图（多区域/多主题/路人氛围）"),
+    )?;
     for (id, rel, desc) in [
         ("config.engine", "configs/engine.toml", "引擎配置"),
         ("config.quality", "configs/quality.toml", "画质档配置"),
@@ -563,6 +572,11 @@ fn write_manifest(root: &Path, seed: u64) -> Result<(), String> {
             "config.animation",
             "configs/animation.json",
             "动画状态机配置",
+        ),
+        (
+            "config.festivals",
+            "configs/festivals.json",
+            "节日外观配置（无数值加成）",
         ),
     ] {
         add(
@@ -907,6 +921,9 @@ fn lint_config_file(rel: &str, path: &Path, issues: &mut Vec<String>) {
                             }
                         }
                     }
+                    if rel.ends_with("festivals.json") {
+                        validate_festivals_json(rel, &value, issues);
+                    }
                 }
                 Err(err) => issues.push(format!("config `{rel}` failed to parse JSON: {err}")),
             }
@@ -914,6 +931,68 @@ fn lint_config_file(rel: &str, path: &Path, issues: &mut Vec<String>) {
         other => issues.push(format!(
             "config `{rel}` has unsupported extension `{other}`"
         )),
+    }
+}
+
+fn validate_festivals_json(rel: &str, value: &serde_json::Value, issues: &mut Vec<String>) {
+    if value.get("schema").and_then(|v| v.as_str()) != Some("mhqs.festivals.v1") {
+        issues.push(format!(
+            "config `{rel}` must use schema `mhqs.festivals.v1`"
+        ));
+    }
+    let Some(festivals) = value.get("festivals").and_then(|v| v.as_array()) else {
+        issues.push(format!("config `{rel}` is missing `festivals` array"));
+        return;
+    };
+    if festivals.is_empty() {
+        issues.push(format!("config `{rel}` has no festivals"));
+    }
+    let banned = ["bonus", "score", "rating", "gacha", "reward", "price"];
+    let mut seen = HashSet::new();
+    for (index, festival) in festivals.iter().enumerate() {
+        let Some(object) = festival.as_object() else {
+            issues.push(format!(
+                "config `{rel}` festivals[{index}] must be an object"
+            ));
+            continue;
+        };
+        for key in object.keys() {
+            let lower = key.to_ascii_lowercase();
+            if let Some(word) = banned.iter().find(|word| lower.contains(**word)) {
+                issues.push(format!(
+                    "config `{rel}` festivals[{index}] uses forbidden numeric-bonus key `{key}` ({word})"
+                ));
+            }
+        }
+        for field in [
+            "festival_id",
+            "name",
+            "theme_color",
+            "asset_pack",
+            "ui_theme",
+            "bgm_ref",
+            "map_overlay",
+        ] {
+            match object.get(field).and_then(|v| v.as_str()) {
+                Some(text) if !text.trim().is_empty() => {}
+                _ => issues.push(format!(
+                    "config `{rel}` festivals[{index}] missing non-empty `{field}`"
+                )),
+            }
+        }
+        let starts = object.get("starts_at_ms").and_then(|v| v.as_u64());
+        let ends = object.get("ends_at_ms").and_then(|v| v.as_u64());
+        match (starts, ends) {
+            (Some(starts), Some(ends)) if ends > starts => {}
+            _ => issues.push(format!(
+                "config `{rel}` festivals[{index}] must have ends_at_ms > starts_at_ms"
+            )),
+        }
+        if let Some(id) = object.get("festival_id").and_then(|v| v.as_str()) {
+            if !seen.insert(id.to_string()) {
+                issues.push(format!("config `{rel}` duplicate festival_id `{id}`"));
+            }
+        }
     }
 }
 
@@ -967,6 +1046,7 @@ fn map_info_json(map: &MapDefinition) -> serde_json::Value {
             "seats": t.seats.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "props": map.props.iter().map(|p| serde_json::json!({"kind": p.kind, "position": p.position})).collect::<Vec<_>>(),
+        "ambient_spawns": map.ambient_spawns.iter().map(|s| serde_json::json!({"id": s.id, "kind": s.kind})).collect::<Vec<_>>(),
         "allowed_views": map.allowed_views,
         "default_view": map.default_view,
     })
@@ -1013,6 +1093,7 @@ fn map_info_text(map: &MapDefinition) -> String {
         "  interaction_points: {}\n",
         map.interaction_points.len()
     ));
+    out.push_str(&format!("  ambient_spawns: {}\n", map.ambient_spawns.len()));
     let seats: usize = map.banquet_tables.iter().map(|t| t.seats.len()).sum();
     out.push_str(&format!(
         "  banquet_tables ({}), seats: {}\n",
@@ -1047,8 +1128,8 @@ mod tests {
         assert!(summary.assets >= 25);
         assert!(summary.textures >= 12);
         assert_eq!(summary.audio, 5);
-        assert_eq!(summary.maps, 1);
-        assert_eq!(summary.configs, 3);
+        assert_eq!(summary.maps, 2);
+        assert_eq!(summary.configs, 4);
     }
 
     #[test]

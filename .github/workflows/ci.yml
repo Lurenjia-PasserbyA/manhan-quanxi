@@ -20,6 +20,7 @@ jobs:
         with:
           toolchain: 1.92.0
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - name: Install system dependencies (alsa, vulkan software driver, xkb)
         run: |
           sudo apt-get update
@@ -31,6 +32,8 @@ jobs:
         run: cargo run -p mhqs-asset-baker --release -- verify --root .
       - name: Lint official assets, maps and configs
         run: cargo run -p mhqs-asset-baker --release -- lint --root .
+      - name: Build wasm demo (mhqs-web)
+        run: cargo build -p mhqs-web --release --target wasm32-unknown-unknown
       - name: Test (headless rendering on software Vulkan)
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json

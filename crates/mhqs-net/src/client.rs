@@ -25,6 +25,7 @@ pub struct NetClient {
     decoder: FrameDecoder,
     pending: VecDeque<Vec<u8>>,
     out_seq: u64,
+    bytes_received: u64,
 }
 
 impl NetClient {
@@ -36,12 +37,23 @@ impl NetClient {
             decoder: FrameDecoder::new(),
             pending: VecDeque::new(),
             out_seq: 0,
+            bytes_received: 0,
         })
     }
 
     /// Sequence number that the next `send` will use.
     pub fn next_seq(&self) -> u64 {
         self.out_seq + 1
+    }
+
+    /// Total bytes read from the socket so far (including frame headers).
+    pub fn bytes_received(&self) -> u64 {
+        self.bytes_received
+    }
+
+    /// Reset the received-byte counter (useful for steady-state bandwidth).
+    pub fn reset_bytes_received(&mut self) {
+        self.bytes_received = 0;
     }
 
     /// Send one envelope with the next sequence number.
@@ -127,6 +139,7 @@ impl NetClient {
             if read == 0 {
                 return Err(NetError::Io("connection closed by server".into()));
             }
+            self.bytes_received += read as u64;
             let frames = self.decoder.feed(&buf[..read])?;
             self.pending.extend(frames);
         }

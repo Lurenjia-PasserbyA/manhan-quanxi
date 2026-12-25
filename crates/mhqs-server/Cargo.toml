@@ -14,10 +14,13 @@ mhqs-scene.workspace = true
 mhqs-game.workspace = true
 mhqs-protocol.workspace = true
 mhqs-net.workspace = true
+mhqs-data.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+hex.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+glam.workspace = true
 
 [lints]
 workspace = true

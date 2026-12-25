@@ -1,0 +1,102 @@
+{
+  "schema": "mhqs.festivals.v1",
+  "festivals": [
+    {
+      "festival_id": "spring_festival",
+      "name": "春节·团圆宴",
+      "starts_at_ms": 1801756800000,
+      "ends_at_ms": 1803052800000,
+      "theme_color": "#b3261e",
+      "asset_pack": "pack.festival.spring_festival",
+      "decorations": [
+        "red_lantern",
+        "chunlian",
+        "paper_cut",
+        "firecrackers"
+      ],
+      "ui_theme": "ui.festival.spring",
+      "bgm_ref": "bgm.spring",
+      "map_overlay": "overlay.spring_lanterns"
+    },
+    {
+      "festival_id": "lantern_festival",
+      "name": "元宵·灯会",
+      "starts_at_ms": 1802966400000,
+      "ends_at_ms": 1803398400000,
+      "theme_color": "#c2542a",
+      "asset_pack": "pack.festival.lantern_festival",
+      "decorations": [
+        "riddle_lantern",
+        "tangyuan_steam",
+        "lantern_arch"
+      ],
+      "ui_theme": "ui.festival.lantern",
+      "bgm_ref": "bgm.lantern",
+      "map_overlay": "overlay.lantern_arch"
+    },
+    {
+      "festival_id": "dragon_boat",
+      "name": "端午·粽香",
+      "starts_at_ms": 1781712000000,
+      "ends_at_ms": 1781971200000,
+      "theme_color": "#2f6b4f",
+      "asset_pack": "pack.festival.dragon_boat",
+      "decorations": [
+        "zongzi_basket",
+        "mugwort",
+        "dragon_boat_flag"
+      ],
+      "ui_theme": "ui.festival.dragon_boat",
+      "bgm_ref": "bgm.dragon_boat",
+      "map_overlay": "overlay.mugwort"
+    },
+    {
+      "festival_id": "mid_autumn",
+      "name": "中秋·赏月宴",
+      "starts_at_ms": 1790179200000,
+      "ends_at_ms": 1790524800000,
+      "theme_color": "#3a4f7a",
+      "asset_pack": "pack.festival.mid_autumn",
+      "decorations": [
+        "moon_lantern",
+        "mooncake_plate",
+        "osmanthus"
+      ],
+      "ui_theme": "ui.festival.mid_autumn",
+      "bgm_ref": "bgm.mid_autumn",
+      "map_overlay": "overlay.full_moon"
+    },
+    {
+      "festival_id": "winter_solstice",
+      "name": "冬至·暖锅宴",
+      "starts_at_ms": 1797696000000,
+      "ends_at_ms": 1798387200000,
+      "theme_color": "#2f6f8f",
+      "asset_pack": "pack.festival.winter_solstice",
+      "decorations": [
+        "snow_lantern",
+        "dumpling_steam",
+        "plum_branch"
+      ],
+      "ui_theme": "ui.festival.winter",
+      "bgm_ref": "bgm.winter_solstice",
+      "map_overlay": "overlay.light_snow"
+    },
+    {
+      "festival_id": "laba",
+      "name": "腊八·粥香",
+      "starts_at_ms": 1799856000000,
+      "ends_at_ms": 1800115200000,
+      "theme_color": "#7a4a2b",
+      "asset_pack": "pack.festival.laba",
+      "decorations": [
+        "congee_pot",
+        "garlic_braid",
+        "clay_jar"
+      ],
+      "ui_theme": "ui.festival.laba",
+      "bgm_ref": "bgm.laba",
+      "map_overlay": "overlay.warm_fire"
+    }
+  ]
+}

@@ -11,7 +11,9 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use crate::ugc::{AssetRecord, AssetStatus, ReportRecord, ReviewTaskRecord};
 use crate::{DataError, PlayerProfile, RecipeRecord, Repository, RoundRecord};
+use mhqs_game::CollectionEntry;
 
 /// One forward-only schema migration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,10 +61,65 @@ CREATE TABLE rounds (
 CREATE INDEX idx_recipes_first_cooked_tick ON recipes(first_cooked_tick);
 CREATE INDEX idx_rounds_started_tick ON rounds(started_tick);",
     },
+    Migration {
+        version: 3,
+        name: "ugc_review_reports_collection",
+        sql: "\
+CREATE TABLE assets (
+    asset_id TEXT PRIMARY KEY NOT NULL,
+    owner_id INTEGER NOT NULL,
+    file_name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+    sha256 TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('pending','scanning','pending_review','approved','rejected','takedown')),
+    license_statement TEXT NOT NULL,
+    storage_key TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    review_note TEXT,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+CREATE TABLE review_tasks (
+    task_id TEXT PRIMARY KEY NOT NULL,
+    asset_id TEXT NOT NULL REFERENCES assets(asset_id),
+    status TEXT NOT NULL,
+    risk_flags TEXT NOT NULL,
+    reviewer TEXT,
+    decision TEXT,
+    notes TEXT,
+    created_at_ms INTEGER NOT NULL,
+    decided_at_ms INTEGER
+);
+CREATE TABLE reports (
+    report_id TEXT PRIMARY KEY NOT NULL,
+    reporter_id INTEGER NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    details TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    handled_at_ms INTEGER,
+    action TEXT
+);
+CREATE TABLE collection_records (
+    player_id INTEGER NOT NULL,
+    collection_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    unlocked_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (player_id, collection_type, target_id)
+);
+CREATE INDEX idx_assets_status ON assets(status);
+CREATE INDEX idx_reports_target ON reports(target_type, target_id);
+CREATE INDEX idx_collection_player ON collection_records(player_id);",
+    },
 ];
 
 /// Highest migration version supported by this build.
-pub const CURRENT_SCHEMA_VERSION: i64 = 2;
+pub const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 /// A row of `schema_migrations`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,6 +368,484 @@ impl SqliteRepository {
             .map(|count| count as usize)
             .map_err(storage)
     }
+
+    // -----------------------------------------------------------------
+    // M4: asset metadata, review tasks, reports and collection records.
+    // -----------------------------------------------------------------
+
+    pub fn insert_asset(&mut self, asset: &AssetRecord) -> Result<(), DataError> {
+        let size_bytes = i64::try_from(asset.size_bytes)
+            .map_err(|_| DataError::Conflict("asset size_bytes out of range".into()))?;
+        self.conn
+            .execute(
+                "INSERT INTO assets (
+                    asset_id, owner_id, file_name, mime, size_bytes, sha256, status,
+                    license_statement, storage_key, version, review_note, created_at_ms, updated_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![
+                    &asset.asset_id,
+                    asset.owner_id as i64,
+                    &asset.file_name,
+                    &asset.mime,
+                    size_bytes,
+                    &asset.sha256,
+                    asset.status.as_str(),
+                    &asset.license_statement,
+                    &asset.storage_key,
+                    asset.version as i64,
+                    &asset.review_note,
+                    asset.created_at_ms as i64,
+                    asset.updated_at_ms as i64
+                ],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn update_asset(&mut self, asset: &AssetRecord) -> Result<(), DataError> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE assets SET
+                    status = ?2, storage_key = ?3, version = ?4, review_note = ?5, updated_at_ms = ?6
+                 WHERE asset_id = ?1",
+                params![
+                    &asset.asset_id,
+                    asset.status.as_str(),
+                    &asset.storage_key,
+                    asset.version as i64,
+                    &asset.review_note,
+                    asset.updated_at_ms as i64
+                ],
+            )
+            .map_err(storage)?;
+        if changed == 0 {
+            return Err(DataError::NotFound(asset.asset_id.clone()));
+        }
+        Ok(())
+    }
+
+    pub fn load_asset(&self, asset_id: &str) -> Result<Option<AssetRecord>, DataError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT asset_id, owner_id, file_name, mime, size_bytes, sha256, status,
+                        license_statement, storage_key, version, review_note, created_at_ms, updated_at_ms
+                 FROM assets WHERE asset_id = ?1",
+                params![asset_id],
+                map_asset_row,
+            )
+            .optional()
+            .map_err(storage)?;
+        row.map(decode_asset).transpose()
+    }
+
+    pub fn find_asset_by_hash(&self, sha256: &str) -> Result<Option<AssetRecord>, DataError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT asset_id, owner_id, file_name, mime, size_bytes, sha256, status,
+                        license_statement, storage_key, version, review_note, created_at_ms, updated_at_ms
+                 FROM assets WHERE sha256 = ?1",
+                params![sha256],
+                map_asset_row,
+            )
+            .optional()
+            .map_err(storage)?;
+        row.map(decode_asset).transpose()
+    }
+
+    pub fn list_assets_by_status(
+        &self,
+        status: AssetStatus,
+    ) -> Result<Vec<AssetRecord>, DataError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT asset_id, owner_id, file_name, mime, size_bytes, sha256, status,
+                        license_statement, storage_key, version, review_note, created_at_ms, updated_at_ms
+                 FROM assets WHERE status = ?1 ORDER BY asset_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map(params![status.as_str()], map_asset_row)
+            .map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode_asset(row.map_err(storage)?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn asset_count(&self) -> Result<usize, DataError> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM assets", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .map(|count| count as usize)
+            .map_err(storage)
+    }
+
+    pub fn insert_review_task(&mut self, task: &ReviewTaskRecord) -> Result<(), DataError> {
+        let flags = encode_list("review_task", "risk_flags", &task.risk_flags)?;
+        self.conn
+            .execute(
+                "INSERT INTO review_tasks (
+                    task_id, asset_id, status, risk_flags, reviewer, decision, notes,
+                    created_at_ms, decided_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    &task.task_id,
+                    &task.asset_id,
+                    &task.status,
+                    flags,
+                    &task.reviewer,
+                    &task.decision,
+                    &task.notes,
+                    task.created_at_ms as i64,
+                    task.decided_at_ms.map(|v| v as i64)
+                ],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn update_review_task(&mut self, task: &ReviewTaskRecord) -> Result<(), DataError> {
+        let flags = encode_list("review_task", "risk_flags", &task.risk_flags)?;
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE review_tasks SET
+                    status = ?2, risk_flags = ?3, reviewer = ?4, decision = ?5, notes = ?6,
+                    decided_at_ms = ?7
+                 WHERE task_id = ?1",
+                params![
+                    &task.task_id,
+                    &task.status,
+                    flags,
+                    &task.reviewer,
+                    &task.decision,
+                    &task.notes,
+                    task.decided_at_ms.map(|v| v as i64)
+                ],
+            )
+            .map_err(storage)?;
+        if changed == 0 {
+            return Err(DataError::NotFound(task.task_id.clone()));
+        }
+        Ok(())
+    }
+
+    pub fn list_review_tasks_for_asset(
+        &self,
+        asset_id: &str,
+    ) -> Result<Vec<ReviewTaskRecord>, DataError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT task_id, asset_id, status, risk_flags, reviewer, decision, notes,
+                        created_at_ms, decided_at_ms
+                 FROM review_tasks WHERE asset_id = ?1 ORDER BY task_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map(params![asset_id], map_review_task_row)
+            .map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode_review_task(row.map_err(storage)?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn list_review_tasks(&self) -> Result<Vec<ReviewTaskRecord>, DataError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT task_id, asset_id, status, risk_flags, reviewer, decision, notes,
+                        created_at_ms, decided_at_ms
+                 FROM review_tasks ORDER BY task_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt.query_map([], map_review_task_row).map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode_review_task(row.map_err(storage)?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn insert_report(&mut self, report: &ReportRecord) -> Result<(), DataError> {
+        self.conn
+            .execute(
+                "INSERT INTO reports (
+                    report_id, reporter_id, target_type, target_id, reason, details, status,
+                    created_at_ms, handled_at_ms, action
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    &report.report_id,
+                    report.reporter_id as i64,
+                    &report.target_type,
+                    &report.target_id,
+                    &report.reason,
+                    &report.details,
+                    &report.status,
+                    report.created_at_ms as i64,
+                    report.handled_at_ms.map(|v| v as i64),
+                    &report.action
+                ],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn list_reports(&self) -> Result<Vec<ReportRecord>, DataError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT report_id, reporter_id, target_type, target_id, reason, details, status,
+                        created_at_ms, handled_at_ms, action
+                 FROM reports ORDER BY created_at_ms ASC, report_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, Option<i64>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                ))
+            })
+            .map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                report_id,
+                reporter_id,
+                target_type,
+                target_id,
+                reason,
+                details,
+                status,
+                created_at_ms,
+                handled_at_ms,
+                action,
+            ) = row.map_err(storage)?;
+            out.push(ReportRecord {
+                report_id,
+                reporter_id: tick_from_i64("report", "reporter_id", reporter_id)?,
+                target_type,
+                target_id,
+                reason,
+                details,
+                status,
+                created_at_ms: tick_from_i64("report", "created_at_ms", created_at_ms)?,
+                handled_at_ms: handled_at_ms
+                    .map(|v| tick_from_i64("report", "handled_at_ms", v))
+                    .transpose()?,
+                action,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Insert one unlocked collection entry; returns `true` when newly inserted.
+    pub fn unlock_collection(
+        &mut self,
+        player_id: u64,
+        entry: &CollectionEntry,
+    ) -> Result<bool, DataError> {
+        entry
+            .validate()
+            .map_err(|err| DataError::Conflict(err.to_string()))?;
+        let pid = tick_to_i64("collection", "player_id", player_id)?;
+        let at = tick_to_i64("collection", "unlocked_at_ms", entry.unlocked_at_ms)?;
+        let inserted = self
+            .conn
+            .execute(
+                "INSERT OR IGNORE INTO collection_records
+                    (player_id, collection_type, target_id, label, source_ref, unlocked_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    pid,
+                    &entry.collection_type,
+                    &entry.target_id,
+                    &entry.label,
+                    &entry.source_ref,
+                    at
+                ],
+            )
+            .map_err(storage)?;
+        Ok(inserted > 0)
+    }
+
+    pub fn list_collection(&self, player_id: u64) -> Result<Vec<CollectionEntry>, DataError> {
+        let pid = tick_to_i64("collection", "player_id", player_id)?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT collection_type, target_id, label, source_ref, unlocked_at_ms
+                 FROM collection_records WHERE player_id = ?1
+                 ORDER BY collection_type ASC, target_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt
+            .query_map(params![pid], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (collection_type, target_id, label, source_ref, unlocked_at_ms) =
+                row.map_err(storage)?;
+            out.push(CollectionEntry {
+                collection_type,
+                target_id,
+                label,
+                source_ref,
+                unlocked_at_ms: tick_from_i64("collection", "unlocked_at_ms", unlocked_at_ms)?,
+            });
+        }
+        Ok(out)
+    }
+}
+
+type AssetRow = (
+    String,
+    i64,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<String>,
+    i64,
+    i64,
+);
+
+fn map_asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+        row.get(7)?,
+        row.get(8)?,
+        row.get(9)?,
+        row.get(10)?,
+        row.get(11)?,
+        row.get(12)?,
+    ))
+}
+
+fn decode_asset(row: AssetRow) -> Result<AssetRecord, DataError> {
+    let (
+        asset_id,
+        owner_id,
+        file_name,
+        mime,
+        size_bytes,
+        sha256,
+        status,
+        license_statement,
+        storage_key,
+        version,
+        review_note,
+        created_at_ms,
+        updated_at_ms,
+    ) = row;
+    let status = AssetStatus::parse(&status)
+        .ok_or_else(|| DataError::Storage(format!("corrupt asset status `{status}`")))?;
+    Ok(AssetRecord {
+        asset_id,
+        owner_id: tick_from_i64("asset", "owner_id", owner_id)?,
+        file_name,
+        mime,
+        size_bytes: usize::try_from(size_bytes)
+            .map_err(|_| DataError::Storage(format!("negative asset size {size_bytes}")))?,
+        sha256,
+        status,
+        license_statement,
+        storage_key,
+        version: u32::try_from(version)
+            .map_err(|_| DataError::Storage(format!("invalid asset version {version}")))?,
+        review_note,
+        created_at_ms: tick_from_i64("asset", "created_at_ms", created_at_ms)?,
+        updated_at_ms: tick_from_i64("asset", "updated_at_ms", updated_at_ms)?,
+    })
+}
+
+type ReviewTaskRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+    Option<i64>,
+);
+
+fn map_review_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewTaskRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+        row.get(7)?,
+        row.get(8)?,
+    ))
+}
+
+fn decode_review_task(row: ReviewTaskRow) -> Result<ReviewTaskRecord, DataError> {
+    let (
+        task_id,
+        asset_id,
+        status,
+        risk_flags,
+        reviewer,
+        decision,
+        notes,
+        created_at_ms,
+        decided_at_ms,
+    ) = row;
+    let flags = decode_list("review_task", &task_id, "risk_flags", &risk_flags)?;
+    Ok(ReviewTaskRecord {
+        task_id,
+        asset_id,
+        status,
+        risk_flags: flags,
+        reviewer,
+        decision,
+        notes,
+        created_at_ms: tick_from_i64("review_task", "created_at_ms", created_at_ms)?,
+        decided_at_ms: decided_at_ms
+            .map(|v| tick_from_i64("review_task", "decided_at_ms", v))
+            .transpose()?,
+    })
 }
 
 impl Repository for SqliteRepository {
@@ -684,7 +1219,16 @@ mod tests {
             .collect();
         assert_eq!(
             tables,
-            vec!["players", "recipes", "rounds", "schema_migrations"]
+            vec![
+                "assets",
+                "collection_records",
+                "players",
+                "recipes",
+                "reports",
+                "review_tasks",
+                "rounds",
+                "schema_migrations"
+            ]
         );
 
         let forbidden = [
@@ -747,7 +1291,13 @@ mod tests {
             .collect();
         assert_eq!(
             indexes,
-            vec!["idx_recipes_first_cooked_tick", "idx_rounds_started_tick"]
+            vec![
+                "idx_assets_status",
+                "idx_collection_player",
+                "idx_recipes_first_cooked_tick",
+                "idx_reports_target",
+                "idx_rounds_started_tick"
+            ]
         );
     }
 

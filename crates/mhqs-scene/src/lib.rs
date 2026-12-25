@@ -12,7 +12,7 @@ pub use graph::{
     update_transforms, GlobalTransform, SceneError, SceneNode,
 };
 pub use map::{
-    BanquetTableDef, InteractionPointDef, MapDefinition, MapError, PropDef, RegionDef, RoomDef,
-    SeatDef, SpawnPointDef, WorkstationDef,
+    AmbientSpawnDef, BanquetTableDef, InteractionPointDef, MapDefinition, MapError, PropDef,
+    RegionDef, RoomDef, SeatDef, SpawnPointDef, WorkstationDef, AMBIENT_NPC_KINDS, REGION_KINDS,
 };
 pub use transform::Transform;

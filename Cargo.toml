@@ -20,6 +20,7 @@ members = [
     "crates/mhqs-data",
     "crates/mhqs-mcp",
     "crates/mhqs-testkit",
+    "crates/mhqs-web",
     "tools/mhqs-asset-baker",
 ]
 exclude = [".uploads", "assets", "docs"]
@@ -49,6 +50,7 @@ mhqs-server = { path = "crates/mhqs-server", version = "0.1.0" }
 mhqs-data = { path = "crates/mhqs-data", version = "0.1.0" }
 mhqs-mcp = { path = "crates/mhqs-mcp", version = "0.1.0" }
 mhqs-testkit = { path = "crates/mhqs-testkit", version = "0.1.0" }
+mhqs-web = { path = "crates/mhqs-web", version = "0.1.0" }
 mhqs-asset-baker = { path = "tools/mhqs-asset-baker", version = "0.1.0" }
 
 # 第三方依赖（许可证均在 deny.toml 白名单内）

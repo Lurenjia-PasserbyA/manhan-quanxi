@@ -7,7 +7,7 @@ used by the Manhan Quanxi project. Each entry lists the resolved version in
 binaries or tooling only. Full license texts are available from each upstream
 crate's repository and are covered by the SPDX identifiers below.
 
-## Runtime / workspace Rust dependencies (M1–M3)
+## Runtime / workspace Rust dependencies (M1–M4)
 
 | Crate | Version | License | Used by | Notes |
 |---|---|---|---|---|
@@ -38,6 +38,11 @@ crate's repository and are covered by the SPDX identifiers below.
 
 Declared but not yet linked in M3: `postcard`, `tungstenite`（后续 wasm/WebSocket 传输评估时启用，届时补充版本与用途）。
 
+## WebAssembly demo (M4)
+
+- `crates/mhqs-web` 仅链接本仓库 crate（`mhqs-game`、`mhqs-scene`、`mhqs-protocol`、`serde`、`serde_json`、`glam`）与标准库，无额外第三方依赖；使用 `wasm32-unknown-unknown` 目标构建，不引入 wasm-bindgen 或 JS 运行时依赖。
+- `web/index.html` 与 `docs/{index.html,app.js}` 为自研原生 Canvas2D/JS，无第三方前端库或 CDN；`docs/mhqs_web.wasm` 与本仓库源码同许可（Apache-2.0）。
+
 ## Transitive advisories reviewed (cargo-deny)
 
 `deny.toml` ignores three transitive advisories with justification; none are
@@ -60,6 +65,7 @@ direct dependencies:
 
 - `mhqs-asset-baker`（本仓库 crate）：确定性音频/贴图/字体子集烘焙与清单生成。
 - `pyftsubset`（fonttools，MIT）：仅在重新烘焙字体时由 baker 调用。
+- `wasm32-unknown-unknown` 标准库目标（rustup 组件，MIT OR Apache-2.0）：仅用于构建 `mhqs-web`。
 - `cargo-deny` 0.21.0（MIT OR Apache-2.0）：CI 合规检查工具，不随游戏分发。
 - `cargo` / `rustc` 1.92.0（MIT OR Apache-2.0）：构建工具链。
 
