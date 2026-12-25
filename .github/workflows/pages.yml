@@ -26,7 +26,17 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      # The upstream repository uses SHA-256 object format; fetch the built
+      # demo files over HTTPS instead of relying on actions/checkout (which
+      # only speaks SHA-1).
+      - name: Fetch built wasm demo
+        run: |
+          mkdir -p site
+          base="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/docs"
+          curl -fsSL "$base/index.html" -o site/index.html
+          curl -fsSL "$base/app.js" -o site/app.js
+          curl -fsSL "$base/mhqs_web.wasm" -o site/mhqs_web.wasm
+          ls -la site
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
         with:
@@ -34,7 +44,7 @@ jobs:
       - name: Upload docs artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
