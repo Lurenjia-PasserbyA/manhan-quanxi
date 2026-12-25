@@ -3,11 +3,179 @@
   "map_id": "basic_kitchen",
   "name": "基础厨房/餐厅模板",
   "theme_id": "default",
-  "regions": [],
-  "spawn_points": [],
-  "workstations": [],
-  "interaction_points": [],
-  "banquet_tables": [],
+  "room": {
+    "min": [-8.0, 0.0, -6.0],
+    "max": [8.0, 3.4, 10.0]
+  },
+  "regions": [
+    {
+      "id": "kitchen",
+      "kind": "kitchen",
+      "min": [-7.6, 0.0, -5.6],
+      "max": [7.6, 3.4, 3.4]
+    },
+    {
+      "id": "pass",
+      "kind": "pass",
+      "min": [2.4, 0.0, -1.6],
+      "max": [5.6, 3.4, 1.2]
+    },
+    {
+      "id": "dining",
+      "kind": "dining",
+      "min": [-7.6, 0.0, 3.4],
+      "max": [7.6, 3.4, 9.6]
+    }
+  ],
+  "spawn_points": [
+    {
+      "id": "default",
+      "position": [0.0, 0.0, 1.5],
+      "yaw_deg": 0.0
+    },
+    {
+      "id": "dining",
+      "position": [0.0, 0.0, 5.0],
+      "yaw_deg": 180.0
+    }
+  ],
+  "workstations": [
+    {
+      "id": "pantry",
+      "kind": "pantry",
+      "position": [-6.4, 0.0, -4.4],
+      "yaw_deg": 90.0
+    },
+    {
+      "id": "prep_table",
+      "kind": "prep_table",
+      "position": [-3.6, 0.0, -2.2],
+      "yaw_deg": 0.0
+    },
+    {
+      "id": "stove",
+      "kind": "stove",
+      "position": [0.0, 0.0, -4.2],
+      "yaw_deg": 0.0
+    },
+    {
+      "id": "serving_counter",
+      "kind": "serving_counter",
+      "position": [4.2, 0.0, -0.2],
+      "yaw_deg": 270.0
+    }
+  ],
+  "interaction_points": [
+    {
+      "id": "pick_pantry",
+      "kind": "pick",
+      "position": [-5.5, 1.0, -4.4],
+      "radius": 1.5,
+      "target_id": "pantry"
+    },
+    {
+      "id": "chop_prep",
+      "kind": "chop",
+      "position": [-3.6, 1.0, -1.5],
+      "radius": 1.5,
+      "target_id": "prep_table"
+    },
+    {
+      "id": "cook_stove",
+      "kind": "cook",
+      "position": [0.0, 1.0, -3.3],
+      "radius": 1.5,
+      "target_id": "stove"
+    },
+    {
+      "id": "plate_counter",
+      "kind": "plate",
+      "position": [3.3, 1.0, -0.2],
+      "radius": 1.5,
+      "target_id": "serving_counter"
+    },
+    {
+      "id": "serve_table_1",
+      "kind": "serve",
+      "position": [0.0, 1.0, 5.4],
+      "radius": 1.5,
+      "target_id": "table_1"
+    },
+    {
+      "id": "sit_north",
+      "kind": "sit",
+      "position": [0.0, 0.5, 5.7],
+      "radius": 0.9,
+      "target_id": "table_1"
+    },
+    {
+      "id": "sit_south",
+      "kind": "sit",
+      "position": [0.0, 0.5, 8.7],
+      "radius": 0.9,
+      "target_id": "table_1"
+    },
+    {
+      "id": "sit_west",
+      "kind": "sit",
+      "position": [-1.5, 0.5, 7.2],
+      "radius": 0.9,
+      "target_id": "table_1"
+    },
+    {
+      "id": "sit_east",
+      "kind": "sit",
+      "position": [1.5, 0.5, 7.2],
+      "radius": 0.9,
+      "target_id": "table_1"
+    },
+    {
+      "id": "toast_table_1",
+      "kind": "toast",
+      "position": [0.0, 1.0, 7.2],
+      "radius": 2.8,
+      "target_id": "table_1"
+    }
+  ],
+  "banquet_tables": [
+    {
+      "id": "table_1",
+      "position": [0.0, 0.0, 7.2],
+      "radius": 1.6,
+      "seats": [
+        {
+          "id": "north",
+          "position": [0.0, 0.0, 5.7],
+          "yaw_deg": 180.0
+        },
+        {
+          "id": "south",
+          "position": [0.0, 0.0, 8.7],
+          "yaw_deg": 0.0
+        },
+        {
+          "id": "west",
+          "position": [-1.5, 0.0, 7.2],
+          "yaw_deg": 270.0
+        },
+        {
+          "id": "east",
+          "position": [1.5, 0.0, 7.2],
+          "yaw_deg": 90.0
+        }
+      ]
+    }
+  ],
+  "props": [
+    { "kind": "lantern", "position": [-6.0, 3.0, -4.0], "scale": 1.0 },
+    { "kind": "lantern", "position": [6.0, 3.0, -4.0], "scale": 1.0 },
+    { "kind": "lantern", "position": [-6.0, 3.0, 8.0], "scale": 1.0 },
+    { "kind": "lantern", "position": [6.0, 3.0, 8.0], "scale": 1.0 },
+    { "kind": "lantern", "position": [0.0, 3.0, 7.2], "scale": 1.2 },
+    { "kind": "shelf", "position": [-7.3, 0.0, -4.4], "yaw_deg": 90.0, "scale": 1.0 },
+    { "kind": "plant", "position": [6.8, 0.0, 2.6], "scale": 1.0 },
+    { "kind": "banner", "position": [0.0, 2.4, -5.8], "scale": 1.0 }
+  ],
   "allowed_views": ["first_person", "third_person", "top_down"],
   "default_view": "third_person"
 }

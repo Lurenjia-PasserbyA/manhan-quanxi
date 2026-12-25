@@ -1,2 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Game rules module: recipes, descriptive tags, interaction legality, inventory, and banquet events.
+//! Game rules: ingredients, recipe combination, kitchen interaction loop,
+//! shared layout metrics and navigation helpers. Pure logic, no rendering.
+
+pub mod ingredient;
+pub mod kitchen;
+pub mod layout;
+pub mod nav;
+pub mod recipe;
+
+pub use ingredient::{IngredientCategory, IngredientKind};
+pub use kitchen::{
+    ActionError, GameEvent, KitchenSim, PlatedDish, PlayerState, PrepItem, StationState, WokItem,
+    CHOP_TICKS, COOK_TICKS, MAX_CARRIED, PLAYER_SPEED, TOAST_COOLDOWN_TICKS,
+};
+pub use layout::{
+    build_colliders, station_aabb, station_size, station_top, SEAT_HEIGHT, TABLE_COLLIDER_HALF,
+    TABLE_HEIGHT, TABLE_TOP_RADIUS, WALL_THICKNESS,
+};
+pub use nav::NavGrid;
+pub use recipe::{
+    generate_recipe, CookingStep, Recipe, RecipeBlueprint, RecipeError, MAX_RECIPE_INGREDIENTS,
+};

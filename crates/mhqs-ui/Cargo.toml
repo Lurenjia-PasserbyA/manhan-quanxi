@@ -12,6 +12,8 @@ authors.workspace = true
 mhqs-core.workspace = true
 mhqs-render.workspace = true
 mhqs-asset.workspace = true
+fontdue.workspace = true
+thiserror.workspace = true
 
 [features]
 default = []

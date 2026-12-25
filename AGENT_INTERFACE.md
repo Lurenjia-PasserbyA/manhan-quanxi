@@ -6,24 +6,66 @@ deterministic replay hashes.
 
 ## Constraints
 
-- Transport: MCP server over stdio.
+- Transport: MCP server over stdio (newline-delimited JSON-RPC 2.0), binary `mhqs-mcp`.
 - Scope: local development and CI only; never exposed to production clients.
 - No AI Skill or offline creative tool enters the runtime critical path.
 - Agent outputs are observation/verification data; they must not introduce
   scoring, ranking, settlement, or ending systems.
 
-## Planned MCP Tools
+## Launch
 
-| Tool | Purpose |
+```bash
+cargo build -p mhqs-mcp
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./target/debug/mhqs-mcp --root .
+```
+
+Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`（默认 `map.basic_kitchen`）、`--stdio` / `--headless`（兼容 MCP 客户端启动参数，可省略）。
+
+## MCP methods
+
+`initialize`（返回 `protocolVersion: 2024-11-05`、`serverInfo.name: mhqs-mcp`）、`ping`、`tools/list`、`tools/call`、`resources/list`、`prompts/list`。
+未带 `id` 的通知（如 `notifications/initialized`）不返回响应。未知方法返回 `-32601`，解析失败返回 `-32700`。
+
+## Tools (implemented in M1)
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `scene_run` | `script?`, `map?`, `view?`, `quality?`, `width?`, `height?` | 执行脚本并渲染一帧，返回 `outputs`、`state`（player/recipe/served/log/fingerprint/animation_state/audio 等）与 `frames` |
+| `screenshot` | `path`（必填）, 其余同上 | 渲染并保存 PNG，返回尺寸、`ImageStats` 与状态摘要 |
+| `assert_entity` | `target`（点分路径，如 `player.seated`、`recipe.name`、`served.0.name`、`audio.mode`）, `script?`, `equals?` / `non_empty?` / `contains?` | `passed`、`actual`、`expectations` |
+| `assert_screen_nonblank` | `script?`, `path?`, `min_variance?`, `view?`, `quality?`, `map?` | 渲染一帧并校验亮度方差、动态范围与变化像素比例，返回 `passed` 与 `stats` |
+| `replay_hash` | `script`（必填）, `map?`, `view?`, `quality?` | 两次全新无头会话回放同一脚本，比较状态指纹、输出与完整摘要，返回 `passed`/`fingerprint` |
+| `audio_describe` | `script?` | `audio.mode`（`device`/`silent`）、已加载音效（采样率/帧数/时长/总线/循环）、播放日志 |
+
+工具结果以 MCP `content: [{type: "text", text: "<JSON>"}]` 返回，结构化字段在 JSON 内；未知工具返回错误码 `-32602`。
+
+## Script commands (shared with `mhqs-client --headless --script`)
+
+以换行或 `;` 分隔，`#` 开头为注释：
+
+| Command | Effect |
 |---|---|
-| `scene_run` | Run a scene headlessly for a bounded number of ticks |
-| `screenshot` | Capture an offscreen wgpu frame to an image file |
-| `assert_entity` | Assert entity/component state at a given tick |
-| `assert_screen_nonblank` | Assert screenshot is non-empty / matches baseline |
-| `audio_describe` | Describe audio events, loudness, peaks, pitch, stereo width, spectrum |
-| `replay_hash` | Return deterministic replay hash for a given input script |
+| `wait <seconds>` / `advance_ticks <n>` | 推进固定 30 Hz 模拟 |
+| `move_to <x> <z>` | 按导航网格寻路并行走，返回是否到达 |
+| `interact` | 在当前位置交互（取料/切配/下锅/装盘/上桌/入座/举杯） |
+| `select <ingredient>` | 选择食材（`cabbage`/`chicken` 等 16 种） |
+| `cycle [step]` / `cycle_ingredient [step]` | 切换备选食材 |
+| `set_view <first_person\|third_person\|top_down>` | 切换视角 |
+| `set_quality <low\|medium\|high>` | 切换画质档 |
+| `orbit <degrees>` / `zoom <factor>` | 俯视相机旋转 / 缩放 |
+| `render` / `screenshot [path]` | 渲染一帧 / 保存 PNG |
+| `state` | 返回完整状态摘要 JSON |
 
-## M1-01 Baseline
+## Example (JSON-RPC over stdio)
 
-The `mhqs-mcp` crate currently contains only a placeholder binary. Tool
-schemas and implementations are scheduled for M1-17.
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"replay_hash","arguments":{"script":"select cabbage; move_to -4.9 -4.4; interact"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"assert_entity","arguments":{"script":"select cabbage; move_to -4.9 -4.4; interact","target":"player.carried","equals":["白菜"]}}}
+```
+
+## Notes
+
+- 每个工具调用创建全新无头会话，天然隔离且可复现；无音频设备时音频为静音模式但完整记录触发日志。
+- 画面统计与基线比较辅助位于 `mhqs-testkit`（`ImageStats`、`DiffReport`、`deterministic_replay`）。
+- 集成测试：`crates/mhqs-mcp/tests/stdio.rs` 启动真实二进制并覆盖握手、工具列表、错误码与全部 6 个工具。

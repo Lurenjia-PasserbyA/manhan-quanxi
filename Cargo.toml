@@ -51,5 +51,42 @@ mhqs-mcp = { path = "crates/mhqs-mcp", version = "0.1.0" }
 mhqs-testkit = { path = "crates/mhqs-testkit", version = "0.1.0" }
 mhqs-asset-baker = { path = "tools/mhqs-asset-baker", version = "0.1.0" }
 
+# 第三方依赖（许可证均在 deny.toml 白名单内）
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+glam = { version = "0.29", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+thiserror = "1"
+sha2 = "0.10"
+hex = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wgpu = "0.20.1"
+pollster = "0.3"
+winit = "0.30"
+image = { version = "0.25", default-features = false, features = ["png"] }
+ktx2 = "0.5"
+kira = { version = "0.9", default-features = false, features = ["cpal"] }
+fontdue = "0.9"
+postcard = { version = "1", features = ["alloc"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros", "signal"] }
+tungstenite = "0.24"
+rayon = "1"
+gltf = "1"
+futures-util = "0.3"
+zstd = "0.13"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+debug = 0
+lto = "thin"

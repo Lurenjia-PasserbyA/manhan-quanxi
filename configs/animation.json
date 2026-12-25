@@ -1,0 +1,21 @@
+{
+  "schema": "mhqs.anim.v1",
+  "initial": "idle",
+  "states": {
+    "idle": { "clip": "idle", "speed": 1.0 },
+    "walk": { "clip": "walk", "speed": 1.0 },
+    "cook": { "clip": "cook", "speed": 1.0 },
+    "serve": { "clip": "serve", "speed": 1.0, "looping": true },
+    "sit": { "clip": "sit", "speed": 1.0, "looping": true }
+  },
+  "transitions": [
+    { "from": "idle", "to": "cook", "kind": "action", "name": "cook" },
+    { "from": "idle", "to": "serve", "kind": "action", "name": "serve" },
+    { "from": "idle", "to": "sit", "kind": "seated" },
+    { "from": "idle", "to": "walk", "kind": "speed_above", "threshold": 0.3 },
+    { "from": "walk", "to": "idle", "kind": "speed_below", "threshold": 0.2 },
+    { "from": "cook", "to": "idle", "kind": "action_done" },
+    { "from": "serve", "to": "idle", "kind": "action_done" },
+    { "from": "sit", "to": "idle", "kind": "not_seated" }
+  ]
+}

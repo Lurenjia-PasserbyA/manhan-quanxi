@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 mhqs-core.workspace = true
 mhqs-scene.workspace = true
+glam.workspace = true
 
 [lints]
 workspace = true

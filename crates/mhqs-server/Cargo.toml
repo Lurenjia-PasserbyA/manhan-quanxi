@@ -14,6 +14,7 @@ mhqs-scene.workspace = true
 mhqs-game.workspace = true
 mhqs-protocol.workspace = true
 mhqs-net.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

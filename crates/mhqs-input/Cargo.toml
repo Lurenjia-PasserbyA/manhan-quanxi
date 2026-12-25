@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 mhqs-core.workspace = true
+glam.workspace = true
 
 [lints]
 workspace = true

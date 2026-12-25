@@ -6,7 +6,17 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+# Reviewed M1 transitive advisories (all via kira/fontdue/winit; see THIRD_PARTY_NOTICES):
+ignore = [
+    # kira 0.9 -> ringbuf 0.3: only reachable if an element's Drop panics while a
+    # ring buffer is cleared; kira's audio callback never drops panicking values.
+    # Re-evaluate when kira updates to ringbuf >= 0.5.2 (tracked for M2).
+    { id = "RUSTSEC-2026-0293", reason = "ringbuf 0.3 via kira 0.9; Drop-panic-only double free in audio mixing path, no panicking Drops in our code" },
+    # Unmaintained (not vulnerable): paste proc macro used by kira for parameter macros.
+    { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained build-time proc macro pulled in by kira 0.9; no runtime advisory" },
+    # Unmaintained (not vulnerable): ttf-parser via fontdue and winit fontconfig helpers.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained; used read-only for our bundled subset font, no known vulnerability" },
+]
 
 [licenses]
 version = 2

@@ -2,21 +2,62 @@ Third-Party Notices
 ===================
 
 This file records third-party dependencies, build tools, and offline tooling
-used by the Manhan Quanxi project. It is updated as dependencies are added.
+used by the Manhan Quanxi project. Each entry lists the resolved version in
+`Cargo.lock`, upstream crate, license, and whether it is linked into runtime
+binaries or tooling only. Full license texts are available from each upstream
+crate's repository and are covered by the SPDX identifiers below.
 
-Current M1-01 baseline
-----------------------
+## Runtime / workspace Rust dependencies (M1)
 
-No third-party Rust dependencies have been added yet. The workspace crates use
-only internal path dependencies and the Rust standard library.
+| Crate | Version | License | Used by | Notes |
+|---|---|---|---|---|
+| wgpu | 0.20.1 | MIT OR Apache-2.0 | mhqs-render, client | Vulkan/GL/WebGPU abstraction |
+| winit | 0.30.13 | Apache-2.0 | mhqs-client | windowing / input |
+| raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | mhqs-client | surface handles |
+| glam | 0.29.3 | MIT OR Apache-2.0 | all engine crates | math |
+| bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | mhqs-render | plain-old-data casts |
+| pollster | 0.3.0 | Apache-2.0/MIT | mhqs-render, client | block_on |
+| image | 0.25.10 | MIT OR Apache-2.0 | mhqs-render, testkit, baker | PNG encode/decode |
+| ktx2 | 0.5.0 | Apache-2.0 | mhqs-asset | DFD helpers in KTX2 writer |
+| kira | 0.9.6 | MIT OR Apache-2.0 | mhqs-audio | audio mixing (uses cpal/alsa on Linux) |
+| fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | mhqs-ui | glyph rasterization |
+| serde / serde_json / toml | 1.0.230 / 1.0.157 / 0.8.23 | MIT OR Apache-2.0 | many crates | serialization |
+| thiserror | 2.0.24 | MIT OR Apache-2.0 | many crates | error derives |
+| sha2 / hex | 0.10.9 / 0.4.3 | MIT OR Apache-2.0 | mhqs-asset, baker | asset hashing |
+| tracing / tracing-subscriber | 0.1.45 / 0.3.24 | MIT | client, audio, mcp | structured logs |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | mhqs-asset | parallel texture synthesis |
+| gltf | 1.4.1 | MIT OR Apache-2.0 | mhqs-animation | glTF animation import |
+| zstd | 0.13.6 | BSD-3-Clause | mhqs-asset | KTX2 supercompression (Zstd) |
+| futures-util | 0.3.34 | MIT OR Apache-2.0 | mhqs-net (M3 prep) | async utilities |
+| tokio | 1.55.0 | MIT | workspace (M3) | async runtime, reserved for server |
 
-When dependencies are introduced, each entry must include at least:
+Declared but not yet linked in M1: `postcard`, `rusqlite`, `tungstenite`（M2/M3 将启用，届时补充版本与用途）。
 
-- Name and version
-- Source repository / crate
-- License (verified from the upstream LICENSE file)
-- Whether it is linked into core executables or used only as an offline/build tool
-- Required copyright / attribution text
+## Transitive advisories reviewed (cargo-deny)
 
-Offline asset tools and AI Skills that do not enter the runtime are registered
-separately in ASSET_PIPELINE.md.
+`deny.toml` ignores three transitive advisories with justification; none are
+direct dependencies:
+
+- `RUSTSEC-2026-0293`（ringbuf 0.3 via kira 0.9，Drop-panic 双释放；本项目的音频路径不包含会 panic 的 Drop，待 kira 升级后移除豁免）
+- `RUSTSEC-2024-0436`（paste，未维护的构建期宏，无运行时公告）
+- `RUSTSEC-2026-0192`（ttf-parser，未维护，经 fontdue 只读解析打包字体，无已知漏洞）
+
+`cargo deny check` 当前输出：`advisories ok, bans ok, licenses ok, sources ok`。
+
+## Font
+
+- **Noto Sans CJK SC Regular** (subset as `assets/official/ui/NotoSansSC-subset.otf`)
+  - Copyright 2010-2012 Google Corporation; based on Source Han Sans (Adobe).
+  - License: SIL Open Font License 1.1 — full text in `assets/official/ui/OFL.txt`.
+  - Subset produced offline by `tools/mhqs-asset-baker` (`pyftsubset`), not part of the runtime critical path.
+
+## Offline tools
+
+- `mhqs-asset-baker`（本仓库 crate）：确定性音频/贴图/字体子集烘焙与清单生成。
+- `pyftsubset`（fonttools，MIT）：仅在重新烘焙字体时由 baker 调用。
+- `cargo-deny` 0.21.0（MIT OR Apache-2.0）：CI 合规检查工具，不随游戏分发。
+- `cargo` / `rustc` 1.92.0（MIT OR Apache-2.0）：构建工具链。
+
+## Assets
+
+见 `ASSETS_LICENSE.md` 与 `assets/manifests/official_assets.json`。

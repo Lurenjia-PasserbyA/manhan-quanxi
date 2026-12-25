@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# 画质档位配置（M1）：低/中/高。所有开关直接映射到渲染管线与后处理参数。
+
+default = "medium"
+
+[low]
+shadows = false
+shadow_cascades = 1
+shadow_pcf = false
+ssao = false
+bloom = false
+motion_blur = false
+fog = true
+taa = false
+
+[medium]
+shadows = true
+shadow_cascades = 2
+shadow_pcf = true
+ssao = true
+bloom = true
+motion_blur = true
+fog = true
+taa = false
+
+[high]
+shadows = true
+shadow_cascades = 2
+shadow_pcf = true
+ssao = true
+bloom = true
+motion_blur = true
+fog = true
+taa = true

@@ -11,6 +11,8 @@ authors.workspace = true
 [dependencies]
 mhqs-protocol.workspace = true
 mhqs-game.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

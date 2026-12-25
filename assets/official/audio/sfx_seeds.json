@@ -1,0 +1,47 @@
+{
+  "schema": "mhqs.sfx.v1",
+  "base_seed": 42,
+  "sample_rate": 48000,
+  "sounds": [
+    {
+      "name": "chop",
+      "file": "chop.wav",
+      "seed": 205520939,
+      "duration_s": 0.22,
+      "sample_rate": 48000,
+      "description": "切菜：刀落案板"
+    },
+    {
+      "name": "sizzle",
+      "file": "sizzle.wav",
+      "seed": 205520936,
+      "duration_s": 0.9,
+      "sample_rate": 48000,
+      "description": "下锅：热油爆香"
+    },
+    {
+      "name": "serve",
+      "file": "serve.wav",
+      "seed": 205520937,
+      "duration_s": 0.6,
+      "sample_rate": 48000,
+      "description": "上菜：盘盏落桌"
+    },
+    {
+      "name": "clink",
+      "file": "clink.wav",
+      "seed": 205520942,
+      "duration_s": 0.5,
+      "sample_rate": 48000,
+      "description": "碰杯：杯盏轻碰"
+    },
+    {
+      "name": "ambience",
+      "file": "ambience.wav",
+      "seed": 205520943,
+      "duration_s": 3.0,
+      "sample_rate": 48000,
+      "description": "环境底噪：厨房与餐厅远景"
+    }
+  ]
+}

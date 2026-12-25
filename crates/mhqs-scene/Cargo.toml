@@ -10,6 +10,10 @@ authors.workspace = true
 
 [dependencies]
 mhqs-core.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

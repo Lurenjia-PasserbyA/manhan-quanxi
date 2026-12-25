@@ -12,6 +12,11 @@ authors.workspace = true
 mhqs-core.workspace = true
 mhqs-scene.workspace = true
 mhqs-asset.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+gltf.workspace = true
 
 [lints]
 workspace = true
