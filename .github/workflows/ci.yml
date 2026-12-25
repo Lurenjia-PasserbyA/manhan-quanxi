@@ -34,6 +34,10 @@ jobs:
         run: cargo run -p mhqs-asset-baker --release -- lint --root .
       - name: Build wasm demo (mhqs-web)
         run: cargo build -p mhqs-web --release --target wasm32-unknown-unknown
+      - name: 100-player regression (budgets)
+        run: cargo run -q -p mhqs-server --example scale_100
+      - name: Release compliance check
+        run: ./scripts/check_release.sh
       - name: Test (headless rendering on software Vulkan)
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json

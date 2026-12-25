@@ -5,6 +5,7 @@
 //! * [`MemoryRepository`] — deterministic in-memory adapter for tests.
 //! * [`SqliteRepository`] — file-backed MVP adapter with versioned migrations.
 
+pub mod backup;
 pub mod sqlite;
 pub mod ugc;
 
@@ -14,6 +15,10 @@ use mhqs_game::Recipe;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use backup::{
+    create_backup, restore_backup, restore_drill, verify_backup, BackupRecord, BackupVerification,
+    RestoreDrillReport, BACKUP_SCOPES, MIN_BACKUP_SCHEMA_VERSION,
+};
 pub use sqlite::{Migration, SqliteRepository, CURRENT_SCHEMA_VERSION, MIGRATIONS};
 pub use ugc::{
     scan_risk_flags, sniff_mime, AssetRecord, AssetStatus, ReportRecord, ReviewTaskRecord,

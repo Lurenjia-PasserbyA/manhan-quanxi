@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -36,9 +37,13 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, mpsc, watch, Mutex};
 use tokio::task::JoinHandle;
 
+mod admin;
 pub mod metrics;
+pub mod observability;
 pub mod quality;
 pub mod snapshot;
+
+use observability::{should_sample_tick, RollingLog, DEFAULT_LOG_MAX_BYTES};
 
 pub use metrics::{
     MetricsSummary, ServerMetrics, AOI_ENTITY_CAP, SNAPSHOT_HARD_MAX_BYTES,
@@ -82,6 +87,12 @@ pub struct ServerConfig {
     pub ugc: Option<Arc<UgcService>>,
     /// Test hook: freeze the festival clock at this epoch-ms value.
     pub clock_override_ms: Option<u64>,
+    /// Optional HTTP health/metrics listener (e.g. `127.0.0.1:7778` or `:0`).
+    pub admin_addr: Option<String>,
+    /// Optional directory for JSON-lines server logs (`server.log`).
+    pub log_dir: Option<PathBuf>,
+    /// Rotate `server.log` after this many bytes (minimum 1024).
+    pub log_max_bytes: u64,
 }
 
 impl ServerConfig {
@@ -101,6 +112,9 @@ impl ServerConfig {
             festivals: FestivalCatalog::official(),
             ugc: None,
             clock_override_ms: None,
+            admin_addr: None,
+            log_dir: None,
+            log_max_bytes: DEFAULT_LOG_MAX_BYTES,
         }
     }
 
@@ -145,6 +159,12 @@ impl ServerConfig {
                 self.aoi_max_entities
             ));
         }
+        if self.log_max_bytes < 1024 {
+            return Err(format!(
+                "log_max_bytes {} must be at least 1024",
+                self.log_max_bytes
+            ));
+        }
         Ok(())
     }
 }
@@ -182,6 +202,8 @@ struct ServerContext {
     ugc: Option<Arc<UgcService>>,
     clock_override_ms: Option<u64>,
     snapshot_hz: u32,
+    tick_hz: u32,
+    max_players: usize,
     large_room_snapshot_hz: u32,
     delta_threshold: usize,
     aoi_radius: f32,
@@ -190,6 +212,7 @@ struct ServerContext {
     map_name: String,
     collections: StdMutex<BTreeMap<u64, CollectionBook>>,
     next_conn_id: AtomicU64,
+    log: Option<Arc<StdMutex<RollingLog>>>,
 }
 
 impl ServerContext {
@@ -346,6 +369,7 @@ impl ServerContext {
 /// simulation loops; dropping the handle signals shutdown as well.
 pub struct RunningServer {
     pub addr: SocketAddr,
+    pub admin_addr: Option<SocketAddr>,
     pub room_id: u64,
     pub metrics: Arc<ServerMetrics>,
     shutdown: watch::Sender<bool>,
@@ -378,6 +402,21 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
     config.validate().map_err(ServerStartError::Config)?;
     let listener = TcpListener::bind(&config.addr).await?;
     let addr = listener.local_addr()?;
+    let admin_listener = match &config.admin_addr {
+        Some(admin_addr) => Some(TcpListener::bind(admin_addr).await?),
+        None => None,
+    };
+    let admin_addr = match &admin_listener {
+        Some(listener) => Some(listener.local_addr()?),
+        None => None,
+    };
+    let log = match &config.log_dir {
+        Some(dir) => Some(Arc::new(StdMutex::new(RollingLog::open(
+            dir,
+            config.log_max_bytes,
+        )?))),
+        None => None,
+    };
 
     let salt = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -405,6 +444,8 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
         ugc: config.ugc.clone(),
         clock_override_ms: config.clock_override_ms,
         snapshot_hz: config.snapshot_hz,
+        tick_hz: config.tick_hz,
+        max_players: config.max_players,
         large_room_snapshot_hz: config.large_room_snapshot_hz,
         delta_threshold: config.delta_snapshot_threshold,
         aoi_radius: config.aoi_radius,
@@ -413,7 +454,24 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
         map_name,
         collections: StdMutex::new(BTreeMap::new()),
         next_conn_id: AtomicU64::new(1),
+        log,
     });
+    log_event(
+        &ctx.log,
+        ctx.now_ms(),
+        "info",
+        "server_start",
+        json!({
+            "addr": addr.to_string(),
+            "admin_addr": admin_addr.map(|a| a.to_string()),
+            "room_id": ctx.room_id,
+            "map_id": ctx.map_id,
+            "tick_hz": ctx.tick_hz,
+            "snapshot_hz": ctx.snapshot_hz,
+            "max_players": ctx.max_players,
+            "ugc_enabled": ctx.ugc.is_some(),
+        }),
+    );
 
     // Accept loop.
     let accept_ctx = ctx.clone();
@@ -431,7 +489,13 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
                             });
                         }
                         Err(err) => {
-                            eprintln!("mhqs-server: accept error: {err}");
+                            log_event(
+                                &accept_ctx.log,
+                                accept_ctx.now_ms(),
+                                "error",
+                                "accept_error",
+                                json!({"error": err.to_string()}),
+                            );
                             tokio::time::sleep(Duration::from_millis(50)).await;
                         }
                     }
@@ -453,17 +517,36 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
                 _ = tick_shutdown.changed() => break,
                 _ = interval.tick() => {
                     let started = Instant::now();
-                    let (tick, region_changes) = {
+                    let (tick, region_changes, players) = {
                         let mut room = tick_ctx.room.lock().await;
                         let _events = room.tick();
                         let festival_active = tick_ctx.festivals.active_at(tick_ctx.now_ms()).is_some();
                         room.set_festival_active(festival_active);
                         let tick = room.tick;
                         let changes = room.take_region_changes();
-                        (tick, changes)
+                        let players = room.players.len();
+                        (tick, changes, players)
                     };
                     tick_ctx.tick_counter.store(tick, Ordering::Relaxed);
                     tick_ctx.metrics.record_tick(started.elapsed());
+                    if should_sample_tick(tick) {
+                        let summary = tick_ctx.metrics.snapshot();
+                        log_event(
+                            &tick_ctx.log,
+                            tick_ctx.now_ms(),
+                            "info",
+                            "tick_sample",
+                            json!({
+                                "tick": tick,
+                                "players": players,
+                                "tick_p95_ms": summary.tick_p95_ms,
+                                "tick_max_ms": summary.tick_max_ms,
+                                "snapshots": summary.snapshots,
+                                "snapshot_p95_bytes": summary.snapshot_p95_bytes,
+                                "snapshot_max_bytes": summary.snapshot_max_bytes,
+                            }),
+                        );
+                    }
                     for (player_id, region_id) in region_changes {
                         let payload = RegionState {
                             player_id,
@@ -591,13 +674,36 @@ pub async fn spawn_server(config: ServerConfig) -> Result<RunningServer, ServerS
         }
     });
 
+    let mut tasks = vec![accept_task, tick_task, snapshot_task];
+    if let Some(listener) = admin_listener {
+        tasks.push(admin::spawn_admin_task(
+            listener,
+            ctx.clone(),
+            shutdown.subscribe(),
+        ));
+    }
     Ok(RunningServer {
         addr,
+        admin_addr,
         room_id: config.room_id,
         metrics,
         shutdown,
-        tasks: vec![accept_task, tick_task, snapshot_task],
+        tasks,
     })
+}
+
+fn log_event(
+    log: &Option<Arc<StdMutex<RollingLog>>>,
+    now_ms: u64,
+    level: &str,
+    event: &str,
+    fields: Value,
+) {
+    if let Some(log) = log {
+        if let Ok(mut guard) = log.lock() {
+            guard.write(now_ms, level, event, fields);
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -889,6 +995,13 @@ async fn process_envelope(
                 }
             };
             if request.room_id != ctx.room_id {
+                log_event(
+                    &ctx.log,
+                    ctx.now_ms(),
+                    "error",
+                    "join_rejected",
+                    json!({"error_code": ErrorCode::RoomNotFound.label(), "room_id": request.room_id}),
+                );
                 conn.send_error(
                     ErrorCode::RoomNotFound,
                     format!("room {} does not exist", request.room_id),
@@ -968,9 +1081,23 @@ async fn process_envelope(
                         snapshot_entities,
                     );
                     conn.send(msg_kind::JOIN_OK, payload).await;
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "info",
+                        "join",
+                        json!({"player_id": joined.player_id, "large_mode": large}),
+                    );
                 }
                 Err(err) => {
                     let (code, message) = error_for_room(&err);
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "error",
+                        "join_rejected",
+                        json!({"error_code": code.label(), "message": message}),
+                    );
                     conn.send_error(code, message).await;
                 }
             }
@@ -1055,9 +1182,27 @@ async fn process_envelope(
                         snapshot_entities,
                     );
                     conn.send(msg_kind::SESSION_RESUMED, payload).await;
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "info",
+                        "reconnect",
+                        json!({
+                            "player_id": resumed.player_id,
+                            "last_ack_tick": resumed.last_ack_tick,
+                            "large_mode": large,
+                        }),
+                    );
                 }
                 Err(err) => {
                     let (code, message) = error_for_room(&err);
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "error",
+                        "reconnect_rejected",
+                        json!({"error_code": code.label(), "message": message}),
+                    );
                     conn.send_error(code, message).await;
                 }
             }
@@ -1457,6 +1602,13 @@ async fn process_envelope(
                 return;
             };
             if !conn.upload_bucket.try_consume(conn.elapsed_secs(), 1.0) {
+                log_event(
+                    &ctx.log,
+                    ctx.now_ms(),
+                    "error",
+                    "upload_rate_limited",
+                    json!({"player_id": player_id}),
+                );
                 conn.send_error(
                     ErrorCode::UploadRateLimited,
                     "upload rate exceeded (3 per 10 minutes)",
@@ -1516,6 +1668,18 @@ async fn process_envelope(
                         size_bytes: outcome.asset.size_bytes,
                         review_note: outcome.asset.review_note,
                     };
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "info",
+                        "asset_upload",
+                        json!({
+                            "player_id": player_id,
+                            "asset_id": status.asset_id,
+                            "status": status.status,
+                            "size_bytes": status.size_bytes,
+                        }),
+                    );
                     conn.send(
                         msg_kind::ASSET_UPLOAD_STATUS,
                         serde_json::to_value(status).unwrap_or(Value::Null),
@@ -1524,6 +1688,18 @@ async fn process_envelope(
                 }
                 Err(err) => {
                     let (code, message) = ugc_error(err);
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "error",
+                        "asset_upload_rejected",
+                        json!({
+                            "player_id": player_id,
+                            "file_name": request.file_name,
+                            "error_code": code.label(),
+                            "message": message,
+                        }),
+                    );
                     conn.send_error(code, message).await;
                 }
             }
@@ -1663,6 +1839,13 @@ async fn process_envelope(
                 return;
             };
             if !conn.report_bucket.try_consume(conn.elapsed_secs(), 1.0) {
+                log_event(
+                    &ctx.log,
+                    ctx.now_ms(),
+                    "error",
+                    "report_rate_limited",
+                    json!({"player_id": reporter_id}),
+                );
                 conn.send_error(ErrorCode::ReportRateLimited, "report rate exceeded (5/min)")
                     .await;
                 return;
@@ -1699,6 +1882,18 @@ async fn process_envelope(
                         status: report.status,
                         tick,
                     };
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "info",
+                        "report_submit",
+                        json!({
+                            "player_id": reporter_id,
+                            "report_id": receipt.report_id,
+                            "target_type": request.target_type,
+                            "reason": request.reason,
+                        }),
+                    );
                     conn.send(
                         msg_kind::REPORT_RECEIPT,
                         serde_json::to_value(receipt).unwrap_or(Value::Null),
@@ -1707,6 +1902,13 @@ async fn process_envelope(
                 }
                 Err(err) => {
                     let (code, message) = report_error(err);
+                    log_event(
+                        &ctx.log,
+                        ctx.now_ms(),
+                        "error",
+                        "report_rejected",
+                        json!({"player_id": reporter_id, "error_code": code.label(), "message": message}),
+                    );
                     conn.send_error(code, message).await;
                 }
             }

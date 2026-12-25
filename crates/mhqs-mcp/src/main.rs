@@ -1,13 +1,46 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Agent MCP server (stdio, newline-delimited JSON-RPC 2.0). Exposes headless
 //! scene execution, offscreen screenshots, scene assertions, deterministic
-//! replay hashing and audio description. Tools return structured JSON text.
+//! replay hashing and audio description (M1), plus M4/M5 observation tools:
+//! festival state, deterministic room simulation, UGC review flow and backup
+//! restore drill. Tools return structured JSON text and never enter the
+//! runtime critical path.
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 
 use mhqs_client::{HeadlessSession, SessionConfig, ViewMode};
+use mhqs_data::{create_backup, restore_backup, restore_drill, verify_backup, UgcService};
+use mhqs_game::{FestivalCatalog, MoveInput, RoomSim};
+use mhqs_scene::MapDefinition;
 use mhqs_testkit::{read_png_rgba, ImageStats};
 use serde_json::{json, Value};
+
+const PNG: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D', b'R',
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+];
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "mhqs-mcp-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    dir
+}
 
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
@@ -389,6 +422,278 @@ impl Server {
                     "outputs": outputs,
                 }))
             }
+            "festival_describe" => {
+                let now = arguments
+                    .get("now_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_else(now_ms);
+                let catalog = FestivalCatalog::official();
+                let active = catalog.active_at(now).map(|festival| {
+                    json!({
+                        "festival_id": festival.festival_id,
+                        "name": festival.name,
+                        "theme_color": festival.theme_color,
+                        "decorations": festival.decorations,
+                        "map_overlay": festival.map_overlay,
+                    })
+                });
+                let upcoming: Vec<Value> = catalog
+                    .upcoming_at(now, 3)
+                    .into_iter()
+                    .map(|festival| {
+                        json!({
+                            "festival_id": festival.festival_id,
+                            "name": festival.name,
+                            "starts_at_ms": festival.starts_at_ms,
+                        })
+                    })
+                    .collect();
+                Ok(json!({
+                    "ok": true,
+                    "now_ms": now,
+                    "active": active,
+                    "upcoming": upcoming,
+                    "total_festivals": catalog.festivals.len(),
+                    "note": "appearance-only festivals driven by server clock; no numeric bonus",
+                }))
+            }
+            "room_simulate" => {
+                let players = arguments
+                    .get("players")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(100)
+                    .clamp(2, 100) as usize;
+                let ticks = arguments
+                    .get("ticks")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(60)
+                    .clamp(1, 300);
+                let map_arg = arguments
+                    .get("map")
+                    .and_then(Value::as_str)
+                    .unwrap_or("banquet_hall");
+                let map_name = map_arg.strip_prefix("map.").unwrap_or(map_arg);
+                let map_path = PathBuf::from(&self.root).join(format!("maps/{map_name}.json"));
+                let map = MapDefinition::load(&map_path)
+                    .map_err(|e| internal(format!("load map {}: {e}", map_path.display())))?;
+                let mut room = RoomSim::new(1, map, players);
+                for index in 0..players {
+                    room.add_player(&format!("食客{}", index + 1), None, None, None)
+                        .map_err(|e| internal(e.to_string()))?;
+                }
+                let player_ids: Vec<u64> = room.players.keys().copied().collect();
+                for tick in 0..ticks {
+                    for (index, player_id) in player_ids.iter().enumerate() {
+                        let phase = index as f32 * 0.37;
+                        let input = MoveInput {
+                            seq: tick + 1,
+                            move_x: (phase + tick as f32 * 0.05).sin() * 0.5,
+                            move_y: (phase + tick as f32 * 0.05).cos() * 0.5,
+                            yaw: 0.0,
+                            client_tick: tick,
+                        };
+                        let _ = room.apply_input(*player_id, input);
+                    }
+                    let _ = room.tick();
+                }
+                let aoi_max_visible = player_ids
+                    .iter()
+                    .map(|id| room.visible_player_ids(*id, 4.0, 150).len())
+                    .max()
+                    .unwrap_or(0);
+                let regions = room.available_regions();
+                let ambient_total = room.map.ambient_spawns.len();
+                Ok(json!({
+                    "ok": true,
+                    "map_id": room.map.map_id,
+                    "players": players,
+                    "ticks": ticks,
+                    "tick": room.tick,
+                    "regions": regions,
+                    "ambient_spawns": ambient_total,
+                    "aoi_radius": 4.0,
+                    "aoi_max_entities": 150,
+                    "aoi_max_visible": aoi_max_visible,
+                    "fingerprint": room.state_fingerprint(),
+                    "note": "deterministic authoritative simulation; observation only",
+                }))
+            }
+            "ugc_review_flow" => {
+                let dir = temp_dir("ugc");
+                let data = dir.join("data");
+                let db = data.join("ugc.sqlite3");
+                let service = UgcService::open(&data, &db).map_err(|e| internal(e.to_string()))?;
+                let mut risky = PNG.to_vec();
+                risky.extend_from_slice(b"<script>evil()</script>");
+                let risky_outcome = service
+                    .submit_and_scan(1, "risky.png", "image/png", &risky, "self-authored", 1_000)
+                    .map_err(|e| internal(e.to_string()))?;
+                let clean_outcome = service
+                    .submit_and_scan(1, "dish.png", "image/png", PNG, "self-authored", 1_100)
+                    .map_err(|e| internal(e.to_string()))?;
+                let asset_id = clean_outcome.asset.asset_id.clone();
+                let manifest_before = service
+                    .manifest()
+                    .map_err(|e| internal(e.to_string()))?
+                    .len();
+                let fetch_before = match service.fetch_approved(&asset_id) {
+                    Ok(_) => "ok".to_string(),
+                    Err(err) => err.to_string(),
+                };
+                service
+                    .review(&asset_id, true, "moderator", "looks good", 2_000)
+                    .map_err(|e| internal(e.to_string()))?;
+                let manifest_after = service
+                    .manifest()
+                    .map_err(|e| internal(e.to_string()))?
+                    .len();
+                let (_, fetched) = service
+                    .fetch_approved(&asset_id)
+                    .map_err(|e| internal(e.to_string()))?;
+                let sha256_matches = fetched == PNG;
+                service
+                    .unlock_collection(
+                        1,
+                        &mhqs_game::CollectionEntry {
+                            collection_type: "map".into(),
+                            target_id: "banquet_hall".into(),
+                            label: "长街宴宴会厅分区图".into(),
+                            source_ref: "join:banquet_hall".into(),
+                            unlocked_at_ms: 2_100,
+                        },
+                    )
+                    .map_err(|e| internal(e.to_string()))?;
+                let collection = service
+                    .list_collection(1)
+                    .map_err(|e| internal(e.to_string()))?
+                    .len();
+                let report = service
+                    .report(1, "asset", &asset_id, "offensive", "demo report", 2_200)
+                    .map_err(|e| internal(e.to_string()))?;
+                service
+                    .takedown(&asset_id, "moderator", 2_300)
+                    .map_err(|e| internal(e.to_string()))?;
+                let manifest_after_takedown = service
+                    .manifest()
+                    .map_err(|e| internal(e.to_string()))?
+                    .len();
+                let fetch_after_takedown = match service.fetch_approved(&asset_id) {
+                    Ok(_) => "ok".to_string(),
+                    Err(err) => err.to_string(),
+                };
+                let passed = risky_outcome.asset.status.as_str() == "rejected"
+                    && clean_outcome.asset.status.as_str() == "pending_review"
+                    && manifest_before == 0
+                    && (fetch_before.contains("not approved")
+                        || fetch_before.contains("not_approved"))
+                    && manifest_after == 1
+                    && sha256_matches
+                    && collection == 1
+                    && manifest_after_takedown == 0
+                    && (fetch_after_takedown.contains("taken down")
+                        || fetch_after_takedown.contains("taken_down"));
+                let _ = std::fs::remove_dir_all(&dir);
+                Ok(json!({
+                    "ok": true,
+                    "passed": passed,
+                    "risky_status": risky_outcome.asset.status.as_str(),
+                    "risky_note": risky_outcome.asset.review_note,
+                    "clean_status": clean_outcome.asset.status.as_str(),
+                    "manifest_before_review": manifest_before,
+                    "fetch_before_review": fetch_before,
+                    "manifest_after_approval": manifest_after,
+                    "approved_fetch_sha256_matches": sha256_matches,
+                    "collection_entries": collection,
+                    "report_id": report.report_id,
+                    "manifest_after_takedown": manifest_after_takedown,
+                    "fetch_after_takedown": fetch_after_takedown,
+                }))
+            }
+            "ops_backup_drill" => {
+                let dir = temp_dir("backup");
+                let data = dir.join("data");
+                let db = data.join("ugc.sqlite3");
+                {
+                    let service =
+                        UgcService::open(&data, &db).map_err(|e| internal(e.to_string()))?;
+                    let outcome = service
+                        .submit_and_scan(2, "dish.png", "image/png", PNG, "self-authored", 100)
+                        .map_err(|e| internal(e.to_string()))?;
+                    service
+                        .review(&outcome.asset.asset_id, true, "mod", "ok", 200)
+                        .map_err(|e| internal(e.to_string()))?;
+                    service
+                        .unlock_collection(
+                            2,
+                            &mhqs_game::CollectionEntry {
+                                collection_type: "recipe".into(),
+                                target_id: "recipe:cabbage".into(),
+                                label: "清炒白菜".into(),
+                                source_ref: "interact:plated".into(),
+                                unlocked_at_ms: 300,
+                            },
+                        )
+                        .map_err(|e| internal(e.to_string()))?;
+                }
+                let backup_dir = dir.join("backups");
+                let record = create_backup(&db, &backup_dir, "full", 10_000)
+                    .map_err(|e| internal(e.to_string()))?;
+                let backup_file = dir.join(&record.storage_key);
+                let verification =
+                    verify_backup(&backup_file).map_err(|e| internal(e.to_string()))?;
+                let drill = restore_drill(
+                    &backup_file,
+                    &dir.join("drill"),
+                    Some(&record.backup_id),
+                    11_000,
+                )
+                .map_err(|e| internal(e.to_string()))?;
+                {
+                    let service =
+                        UgcService::open(&data, &db).map_err(|e| internal(e.to_string()))?;
+                    service
+                        .unlock_collection(
+                            3,
+                            &mhqs_game::CollectionEntry {
+                                collection_type: "skin".into(),
+                                target_id: "chef_jade".into(),
+                                label: "青玉厨衣".into(),
+                                source_ref: "banquet:open".into(),
+                                unlocked_at_ms: 400,
+                            },
+                        )
+                        .map_err(|e| internal(e.to_string()))?;
+                }
+                let restored = restore_backup(&backup_file, &db, 12_000)
+                    .map_err(|e| internal(e.to_string()))?;
+                let reopened = UgcService::open(&data, &db).map_err(|e| internal(e.to_string()))?;
+                let restored_collection = reopened
+                    .list_collection(2)
+                    .map_err(|e| internal(e.to_string()))?
+                    .len();
+                let passed = verification.ok
+                    && drill.ok
+                    && restored.ok
+                    && restored_collection == 1
+                    && restored.assets == 1
+                    && restored.collection_records == 1;
+                let _ = std::fs::remove_dir_all(&dir);
+                Ok(json!({
+                    "ok": true,
+                    "passed": passed,
+                    "backup_id": record.backup_id,
+                    "scope": record.scope,
+                    "size_bytes": record.size_bytes,
+                    "sha256": record.sha256,
+                    "integrity": verification.integrity,
+                    "schema_version": verification.schema_version,
+                    "assets": verification.assets,
+                    "collection_records": verification.collection_records,
+                    "drill_ok": drill.ok,
+                    "restore_ok": restored.ok,
+                    "restored_collection_records": restored_collection,
+                }))
+            }
             other => Err((-32602, format!("unknown tool `{other}`"))),
         }
     }
@@ -494,6 +799,38 @@ fn tool_definitions() -> Vec<Value> {
                     "script": {"type": "string"}
                 }
             }
+        }),
+        json!({
+            "name": "festival_describe",
+            "description": "按服务器时钟返回当前节日外观与即将到来的节日（仅外观，无数值加成）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "now_ms": {"type": "integer", "description": "可选 epoch 毫秒；默认当前时间"}
+                }
+            }
+        }),
+        json!({
+            "name": "room_simulate",
+            "description": "运行确定性的房间模拟（最多 100 人），返回 AOI 可见上限、区域、路人数量与状态指纹。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "players": {"type": "integer", "minimum": 2, "maximum": 100, "default": 100},
+                    "ticks": {"type": "integer", "minimum": 1, "maximum": 300, "default": 60},
+                    "map": {"type": "string", "default": "banquet_hall"}
+                }
+            }
+        }),
+        json!({
+            "name": "ugc_review_flow",
+            "description": "在临时目录端到端验证 UGC 审核门：风险拒绝、未审核不下发、approve 后可取、收集解锁、举报与下架。",
+            "inputSchema": {"type": "object", "properties": {}}
+        }),
+        json!({
+            "name": "ops_backup_drill",
+            "description": "在临时目录演练备份→校验→恢复演练→改动→还原，返回哈希与恢复后的记录数。",
+            "inputSchema": {"type": "object", "properties": {}}
         }),
     ]
 }

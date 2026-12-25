@@ -1453,6 +1453,7 @@ dependencies = [
  "mhqs-audio",
  "mhqs-client",
  "mhqs-core",
+ "mhqs-data",
  "mhqs-game",
  "mhqs-render",
  "mhqs-scene",

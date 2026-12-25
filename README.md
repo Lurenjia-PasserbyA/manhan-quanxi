@@ -8,6 +8,7 @@
 - M2 验收报告：[docs/M2_REPORT.md](docs/M2_REPORT.md)
 - M3 验收报告：[docs/M3_REPORT.md](docs/M3_REPORT.md)
 - M4 验收报告：[docs/M4_REPORT.md](docs/M4_REPORT.md)
+- M5 验收报告：[docs/M5_REPORT.md](docs/M5_REPORT.md)
 - 网页演示（wasm）：<https://lurenjia-passerbya.github.io/manhan-quanxi/>
 - Agent 接口：[AGENT_INTERFACE.md](AGENT_INTERFACE.md)
 - 资产管线：[ASSET_PIPELINE.md](ASSET_PIPELINE.md) · 资产许可：[ASSETS_LICENSE.md](ASSETS_LICENSE.md) · 第三方声明：[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)
@@ -21,7 +22,7 @@
 
 ## 当前状态
 
-**M4 已完成：100 人扩展（AOI/增量快照/降级/带宽预算）、UGC 上传审核门、节日外观、宴会厅分区、路人氛围、参与型收集与 WebAssembly/GitHub Pages 演示。**
+**M5 已完成：一键部署、健康检查/指标、脱敏结构化日志、备份与恢复演练、100 人回归、开源发布合规与 Agent 工作流完善（M1–M5 全部完成）。**
 
 - 核心：固定 30 Hz 整数纳秒时钟、确定性 ECS/调度/对象池、xoshiro256** RNG。
 - 场景与物理：地图 schema `mhqs.map.v1`（新增可选 `allowed_themes`）、AOI 栅格、AABB/扫掠滑墙碰撞、射线与触发区。
@@ -41,9 +42,11 @@
 - UGC 审核门（M4）：迁移 v3 新增 assets/review_tasks/reports/collection_records；格式白名单 PNG/JPEG/KTX2、16 KiB 上限、SHA-256 去重、风险标记扫描；流程 raw → scan → pending_review → approve/reject → takedown；仅 `approved` 进入清单与下发；举报落表不自动下架；上传 3 次/10 分钟、举报 5 次/分钟限流。
 - 节日与内容（M4）：`configs/festivals.json` 6 个节日（仅外观配置，lint 禁止数值加成/概率/价格词），服务器时钟判定 active/upcoming；`maps/banquet_hall.json` 8 分区、18 桌 × 6 座、65 出生点、48 路人生成点；`AmbientSim` 确定性路人反应（开席/共食/举杯/庆祝/散席）；`CollectionBook` 参与型收集（菜谱/皮肤/地图/节日），无完成度/分数/排名；资产清单重烘为 27 项。
 - WebAssembly 与部署（M4）：`crates/mhqs-web` 无 wasm-bindgen 显式导出（ABI v4）与 JSON 命令桥；`web/` Canvas2D 演示页（分区/路人/交互/开席/节日/收集/100 人模拟）；`scripts/build_web.sh` 构建到 `docs/`；GitHub Pages 由 `gh-pages` 分支发布（`pages.yml` 在 `docs/` 变更时自动同步）。
-- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（183 项，1 ignored）、`cargo deny check`、baker `verify`/`lint` 全部通过；无结算界面、无分数/排名/概率/支付。
-
-M5（部署、日志、监控、备份、100 人回归、开源发布合规与 Agent 工作流）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与后续里程碑。
+- 部署与运维（M5）：`scripts/start_server.sh` 一键启动（默认 100 人宴会厅、UGC 数据、日志与备份目录）；`--admin-addr` 提供只读 HTTP `/healthz` 与 `/metrics`（含预算与 `degraded` 标记），`scripts/healthcheck.sh` 轮询；`--log-dir` 输出 JSON 行日志（1% tick 采样、错误全量、IP/邮箱/长十六进制 token/key=value 脱敏、2 KB/s/房间限流、按大小轮转）。
+- 备份与恢复（M5）：迁移 v4 新增 `backup_metadata`；`mhqs-data::backup` 提供 `create_backup`（`VACUUM INTO` + SHA-256 + 完整性校验）、`verify_backup`、`restore_drill`（临时副本重开演练）与 `restore_backup`（校验后原子替换）；`mhqs-server --backup-now/--backup-verify/--restore-drill/--restore --yes` 提供 CLI。
+- 100 人回归与发布（M5）：`scripts/smoke_m5.sh` 覆盖发布合规、一键启动/健康/指标/日志、备份/校验/演练/恢复、100 人压测回归、Agent 端到端与发布包打包；`scripts/check_release.sh` 检查许可证/声明文件、SPDX 头、密钥扫描与资产清单；`scripts/make_release_bundle.sh` 生成含二进制、许可证、资产清单、地图配置与 wasm 演示的 tar.gz 与 SHA-256。
+- Agent 工作流（M5）：`mhqs-mcp` 扩展至 10 个工具，新增 `festival_describe`、`room_simulate`、`ugc_review_flow`、`ops_backup_drill`，均为无 GPU 依赖的观察/验证工具；`scripts/smoke_m5.sh` 对真实 MCP 进程做端到端验证。
+- 合规：`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`cargo deny check`、baker `verify`/`lint`、`scripts/check_release.sh` 全部通过；无结算界面、无分数/排名/概率/支付。
 
 ## 截图（无头软件 Vulkan 渲染）
 
@@ -103,6 +106,18 @@ cargo run -p mhqs-server -- --root . --addr 127.0.0.1:7777 --max-players 8
 cargo run -p mhqs-server -- --root . --ugc-dir target/ugc
 # 本地预览网页演示（产物在 docs/）
 python3 -m http.server 8099 --bind 127.0.0.1 --directory docs
+
+# 一键部署/运维（M5）
+./scripts/start_server.sh                      # 游戏 127.0.0.1:7777 + admin 127.0.0.1:7778，100 人宴会厅
+./scripts/healthcheck.sh                       # 轮询 /healthz（MHQS_ADMIN_URL 可覆盖）
+./scripts/healthcheck.sh /metrics              # 查看指标/预算/degraded
+target/release/mhqs-server --ugc-dir target/run/data --backup-now target/run/backups
+target/release/mhqs-server --backup-verify target/run/backups/backup-<ts>-0.sqlite3
+target/release/mhqs-server --restore-drill target/run/backups/backup-<ts>-0.sqlite3
+target/release/mhqs-server --restore <backup-file> --ugc-dir target/run/data --yes
+./scripts/check_release.sh                     # 开源发布合规检查
+./scripts/make_release_bundle.sh               # 生成发布包 tar.gz + sha256
+./scripts/smoke_m5.sh                          # M5 全链路冒烟（部署/备份/100 人/Agent/发布）
 
 # 交互窗口（本机桌面）
 cargo run -p mhqs-client -- --root .

@@ -11,6 +11,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use crate::backup::BackupRecord;
 use crate::ugc::{AssetRecord, AssetStatus, ReportRecord, ReviewTaskRecord};
 use crate::{DataError, PlayerProfile, RecipeRecord, Repository, RoundRecord};
 use mhqs_game::CollectionEntry;
@@ -116,10 +117,26 @@ CREATE INDEX idx_assets_status ON assets(status);
 CREATE INDEX idx_reports_target ON reports(target_type, target_id);
 CREATE INDEX idx_collection_player ON collection_records(player_id);",
     },
+    Migration {
+        version: 4,
+        name: "backup_metadata",
+        sql: "\
+CREATE TABLE backup_metadata (
+    backup_id TEXT PRIMARY KEY NOT NULL,
+    scope TEXT NOT NULL,
+    storage_key TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+    created_at_ms INTEGER NOT NULL,
+    verified_at_ms INTEGER,
+    restore_drill_at_ms INTEGER
+);
+CREATE INDEX idx_backup_created ON backup_metadata(created_at_ms);",
+    },
 ];
 
 /// Highest migration version supported by this build.
-pub const CURRENT_SCHEMA_VERSION: i64 = 3;
+pub const CURRENT_SCHEMA_VERSION: i64 = 4;
 
 /// A row of `schema_migrations`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,6 +738,149 @@ impl SqliteRepository {
         }
         Ok(out)
     }
+
+    /// Write a consistent snapshot of this database to `dest` (SQLite
+    /// `VACUUM INTO`). The destination must not exist.
+    pub fn vacuum_into(&self, dest: &Path) -> Result<(), DataError> {
+        if dest.exists() {
+            return Err(DataError::Conflict(format!(
+                "backup destination already exists: {}",
+                dest.display()
+            )));
+        }
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    DataError::Storage(format!("failed to create backup directory: {e}"))
+                })?;
+            }
+        }
+        let dest_str = dest
+            .to_str()
+            .ok_or_else(|| DataError::Conflict("backup path is not valid UTF-8".into()))?;
+        self.conn
+            .execute("VACUUM INTO ?1", params![dest_str])
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn insert_backup(&self, record: &BackupRecord) -> Result<(), DataError> {
+        self.conn
+            .execute(
+                "INSERT INTO backup_metadata
+                 (backup_id, scope, storage_key, sha256, size_bytes, created_at_ms,
+                  verified_at_ms, restore_drill_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    record.backup_id,
+                    record.scope,
+                    record.storage_key,
+                    record.sha256,
+                    record.size_bytes as i64,
+                    record.created_at_ms as i64,
+                    record.verified_at_ms.map(|v| v as i64),
+                    record.restore_drill_at_ms.map(|v| v as i64),
+                ],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn load_backup(&self, backup_id: &str) -> Result<Option<BackupRecord>, DataError> {
+        self.conn
+            .query_row(
+                "SELECT backup_id, scope, storage_key, sha256, size_bytes, created_at_ms,
+                        verified_at_ms, restore_drill_at_ms
+                 FROM backup_metadata WHERE backup_id = ?1",
+                params![backup_id],
+                decode_backup_row,
+            )
+            .optional()
+            .map_err(storage)?
+            .transpose()
+    }
+
+    pub fn list_backups(&self) -> Result<Vec<BackupRecord>, DataError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT backup_id, scope, storage_key, sha256, size_bytes, created_at_ms,
+                        verified_at_ms, restore_drill_at_ms
+                 FROM backup_metadata ORDER BY created_at_ms ASC, backup_id ASC",
+            )
+            .map_err(storage)?;
+        let rows = stmt.query_map([], decode_backup_row).map_err(storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(storage)??);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_backup_verified(&self, backup_id: &str, now_ms: u64) -> Result<(), DataError> {
+        let updated = self
+            .conn
+            .execute(
+                "UPDATE backup_metadata SET verified_at_ms = ?1 WHERE backup_id = ?2",
+                params![now_ms as i64, backup_id],
+            )
+            .map_err(storage)?;
+        if updated == 0 {
+            return Err(DataError::NotFound(format!("backup `{backup_id}`")));
+        }
+        Ok(())
+    }
+
+    pub fn mark_restore_drill(&self, backup_id: &str, now_ms: u64) -> Result<(), DataError> {
+        let updated = self
+            .conn
+            .execute(
+                "UPDATE backup_metadata SET restore_drill_at_ms = ?1 WHERE backup_id = ?2",
+                params![now_ms as i64, backup_id],
+            )
+            .map_err(storage)?;
+        if updated == 0 {
+            return Err(DataError::NotFound(format!("backup `{backup_id}`")));
+        }
+        Ok(())
+    }
+}
+
+fn decode_backup_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<BackupRecord, DataError>> {
+    let backup_id: String = row.get(0)?;
+    let scope: String = row.get(1)?;
+    let storage_key: String = row.get(2)?;
+    let sha256: String = row.get(3)?;
+    let size_bytes: i64 = row.get(4)?;
+    let created_at_ms: i64 = row.get(5)?;
+    let verified_at_ms: Option<i64> = row.get(6)?;
+    let restore_drill_at_ms: Option<i64> = row.get(7)?;
+    Ok((|| {
+        Ok(BackupRecord {
+            backup_id,
+            scope,
+            storage_key,
+            sha256,
+            size_bytes: u64::try_from(size_bytes)
+                .map_err(|_| DataError::Storage("backup size_bytes out of range".into()))?,
+            created_at_ms: u64::try_from(created_at_ms)
+                .map_err(|_| DataError::Storage("backup created_at_ms out of range".into()))?,
+            verified_at_ms: verified_at_ms
+                .map(|v| {
+                    u64::try_from(v).map_err(|_| {
+                        DataError::Storage("backup verified_at_ms out of range".into())
+                    })
+                })
+                .transpose()?,
+            restore_drill_at_ms: restore_drill_at_ms
+                .map(|v| {
+                    u64::try_from(v).map_err(|_| {
+                        DataError::Storage("backup restore_drill_at_ms out of range".into())
+                    })
+                })
+                .transpose()?,
+        })
+    })())
 }
 
 type AssetRow = (
@@ -1221,6 +1381,7 @@ mod tests {
             tables,
             vec![
                 "assets",
+                "backup_metadata",
                 "collection_records",
                 "players",
                 "recipes",
@@ -1293,6 +1454,7 @@ mod tests {
             indexes,
             vec![
                 "idx_assets_status",
+                "idx_backup_created",
                 "idx_collection_player",
                 "idx_recipes_first_cooked_tick",
                 "idx_reports_target",

@@ -116,6 +116,10 @@ fn mcp_handshake_lists_tools_and_runs_scene_tools() {
         "assert_screen_nonblank",
         "replay_hash",
         "audio_describe",
+        "festival_describe",
+        "room_simulate",
+        "ugc_review_flow",
+        "ops_backup_drill",
     ] {
         assert!(
             names.contains(&expected),
@@ -129,6 +133,43 @@ fn mcp_handshake_lists_tools_and_runs_scene_tools() {
     assert_eq!(parse_error["error"]["code"], json!(-32700));
     let unknown = client.request("no/such/method", json!({}));
     assert_eq!(unknown["error"]["code"], json!(-32601));
+
+    // M4/M5 observation tools (no GPU required).
+    let festival = client.call_tool("festival_describe", json!({"now_ms": 1_798_099_200_000u64}));
+    assert_eq!(festival["active"]["festival_id"], json!("winter_solstice"));
+    assert_eq!(festival["total_festivals"], json!(6));
+    assert_eq!(festival["upcoming"].as_array().unwrap().len(), 3);
+
+    let simulated = client.call_tool(
+        "room_simulate",
+        json!({"players": 100, "ticks": 30, "map": "banquet_hall"}),
+    );
+    assert_eq!(simulated["ok"], json!(true), "room_simulate: {simulated}");
+    assert_eq!(simulated["regions"].as_array().unwrap().len(), 8);
+    assert!(simulated["aoi_max_visible"].as_u64().unwrap() <= 150);
+    assert!(!simulated["fingerprint"].as_str().unwrap().is_empty());
+    let simulated_again = client.call_tool(
+        "room_simulate",
+        json!({"players": 100, "ticks": 30, "map": "banquet_hall"}),
+    );
+    assert_eq!(
+        simulated["fingerprint"], simulated_again["fingerprint"],
+        "room simulation must be deterministic"
+    );
+
+    let ugc = client.call_tool("ugc_review_flow", json!({}));
+    assert_eq!(ugc["passed"], json!(true), "ugc_review_flow: {ugc}");
+    assert_eq!(ugc["risky_status"], json!("rejected"));
+    assert_eq!(ugc["clean_status"], json!("pending_review"));
+    assert_eq!(ugc["manifest_before_review"], json!(0));
+    assert_eq!(ugc["manifest_after_approval"], json!(1));
+    assert_eq!(ugc["manifest_after_takedown"], json!(0));
+
+    let drill = client.call_tool("ops_backup_drill", json!({}));
+    assert_eq!(drill["passed"], json!(true), "ops_backup_drill: {drill}");
+    assert_eq!(drill["integrity"], json!("ok"));
+    assert_eq!(drill["restore_ok"], json!(true));
+    assert_eq!(drill["restored_collection_records"], json!(1));
 
     // replay_hash tool (skips if no GPU adapter on this host).
     let replay = client.call_tool(

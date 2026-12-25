@@ -26,7 +26,7 @@ Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`�
 `initialize`（返回 `protocolVersion: 2024-11-05`、`serverInfo.name: mhqs-mcp`）、`ping`、`tools/list`、`tools/call`、`resources/list`、`prompts/list`。
 未带 `id` 的通知（如 `notifications/initialized`）不返回响应。未知方法返回 `-32601`，解析失败返回 `-32700`。
 
-## Tools (implemented in M1)
+## Tools (M1–M5)
 
 | Tool | Arguments | Result |
 |---|---|---|
@@ -36,8 +36,13 @@ Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`�
 | `assert_screen_nonblank` | `script?`, `path?`, `min_variance?`, `view?`, `quality?`, `map?` | 渲染一帧并校验亮度方差、动态范围与变化像素比例，返回 `passed` 与 `stats` |
 | `replay_hash` | `script`（必填）, `map?`, `view?`, `quality?` | 两次全新无头会话回放同一脚本，比较状态指纹、输出与完整摘要，返回 `passed`/`fingerprint` |
 | `audio_describe` | `script?` | `audio.mode`（`device`/`silent`）、已加载音效（采样率/帧数/时长/总线/循环）、播放日志 |
+| `festival_describe` | `now_ms?` | 服务器时钟下当前节日外观（id/名称/颜色/装饰/叠加层）与即将到来的节日；仅外观，无数值加成 |
+| `room_simulate` | `players?`（2–100）, `ticks?`（1–300）, `map?` | 确定性房间模拟：区域列表、路人生成点、AOI 最大可见数（半径 4m/上限 150）、状态指纹 |
+| `ugc_review_flow` | 无 | 临时目录端到端验证 UGC 审核门：风险上传拒绝、未审核不下发、approve 后可取且哈希一致、收集解锁、举报与下架 |
+| `ops_backup_drill` | 无 | 临时目录演练备份→校验→恢复演练→改动→还原，返回备份哈希、完整性、表记录数与恢复结果 |
 
 工具结果以 MCP `content: [{type: "text", text: "<JSON>"}]` 返回，结构化字段在 JSON 内；未知工具返回错误码 `-32602`。
+M4/M5 工具均为观察/验证数据，不写入线上数据，不引入评分、排名、结算或概率逻辑。
 
 ## Script commands (shared with `mhqs-client --headless --script`)
 
@@ -61,6 +66,10 @@ Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`�
 
 `mhqs-client --db <path>` 启用 SQLite 仓储（`mhqs-data::SqliteRepository`）：装盘生成菜谱时自动保存，重启后通过 `recipes` 命令或状态摘要 `store.recipes` 读取。`mhqs-mcp` 保持无状态内存会话，不写数据库。
 
+## M4/M5 end-to-end workflow
+
+`scripts/smoke_m5.sh` 启动真实 `mhqs-mcp` 进程，依次验证握手、10 个工具列表、`festival_describe`、两次 `room_simulate` 指纹一致、`ugc_review_flow` 审核门与 `ops_backup_drill` 备份还原。工具均不依赖 GPU，可在 CI 无头环境运行。
+
 ## Example (JSON-RPC over stdio)
 
 ```json
@@ -73,4 +82,4 @@ Options: `--root <dir>`（仓库根目录，默认 `.`）、`--map <asset-id>`�
 
 - 每个工具调用创建全新无头会话，天然隔离且可复现；无音频设备时音频为静音模式但完整记录触发日志。
 - 画面统计与基线比较辅助位于 `mhqs-testkit`（`ImageStats`、`DiffReport`、`deterministic_replay`）。
-- 集成测试：`crates/mhqs-mcp/tests/stdio.rs` 启动真实二进制并覆盖握手、工具列表、错误码与全部 6 个工具。
+- 集成测试：`crates/mhqs-mcp/tests/stdio.rs` 启动真实二进制并覆盖握手、工具列表、错误码与全部 10 个工具。

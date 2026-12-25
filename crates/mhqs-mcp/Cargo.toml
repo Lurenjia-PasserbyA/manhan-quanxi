@@ -15,6 +15,7 @@ mhqs-render.workspace = true
 mhqs-asset.workspace = true
 mhqs-audio.workspace = true
 mhqs-client.workspace = true
+mhqs-data.workspace = true
 mhqs-game.workspace = true
 serde.workspace = true
 serde_json.workspace = true
